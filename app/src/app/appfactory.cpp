@@ -472,6 +472,8 @@ std::shared_ptr<muse::IApplication> AppFactory::newGuiApp(const std::shared_ptr<
 #ifdef MUE_BUILD_POINTERTOOLS_MODULE
     app->addModule(new mu::pointertools::PointerToolsModule()); // FontDaw
 #endif
+    // TODO(FontDaw FD-240 c): app->addModule(new mu::scorerepair::ScoreRepairModule()), behind
+    // MUE_BUILD_SCOREREPAIR_MODULE (app_config.h.in), when the wizard exists.
 #ifdef MUE_BUILD_PREFERENCES_MODULE
     app->addModule(new mu::preferences::PreferencesModule());
 #endif

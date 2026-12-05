@@ -54,6 +54,8 @@ public:
 
         LEADING_SILENCE_SEC,
         TRAILING_SILENCE_SEC,
+
+        MIDI_TEMPO_MAP_ONLY, // FontDaw: bool, the MIDI writer writes the conductor track only (FD-194)
     };
 
     using Options = std::map<OptionKey, muse::Val>;

@@ -42,6 +42,9 @@
 #include "notation/inotationselectionfilter.h" // IWYU pragma: keep
 
 #include "project/iprojectaudiosettings.h" // IWYU pragma: keep
+#include "importexport/audioexport/audioexporttypes.h"
+
+#include <cmath>
 
 #include "convertercodes.h"
 #include "compat/backendapi.h"
@@ -118,6 +121,17 @@ Ret ConverterController::writeNotationToFile(INotationWriterPtr writer, INotatio
 
     ret = writer->write(notation, outFile, options);
     outFile.close();
+
+    //! FontDaw: the converter never asks; an audio export whose mix went above full scale is logged
+    if (ret && !ret.data<bool>(mu::iex::audioexport::EXPORT_KEEPS_OVER_FULL_SCALE_KEY, false)) {
+        const std::vector<float> peaks = ret.data<std::vector<float> >(mu::iex::audioexport::EXPORT_PEAKS_KEY, {});
+        for (const float peak : peaks) {
+            //! NaN or infinity counts as clipping; a negative value is not measured
+            if (!std::isfinite(peak) || peak > 1.f) {
+                LOGW() << "The mix goes above full scale in " << filePath << ", peak: " << peak;
+            }
+        }
+    }
 
     if (!ret || outFile.hasError()) {
         LOGE() << "failed write, err: " << (ret ? outFile.errorString() : ret.toString()) << ", path: " << filePath;
@@ -490,6 +504,13 @@ Ret ConverterController::convertByExtension(INotationWriterPtr writer, INotation
 {
     extensions::ExtensionUri uri = extensionUri.uri();
     extensions::ExtensionActionCode actionCode = extensionUri.param("action", Val("main")).toString();
+
+    //! NOTE A form is only opened, the file would be written before the user is done with it
+    const extensions::Action action = extensionsProvider()->manifest(uri).action(actionCode);
+    if (action.type == extensions::ExtensionType::Form) {
+        LOGE() << "Only a macro can be used to convert, not a form: " << uri.toString();
+        return make_ret(Ret::Code::NotSupported);
+    }
 
     //! NOTE First we do the extension, it can modify the notation (score)
     Ret ret = extensionsProvider()->perform(uri, actionCode);

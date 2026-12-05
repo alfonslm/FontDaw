@@ -23,6 +23,8 @@ set(MODULE_TEST_SRC
     ${CMAKE_CURRENT_LIST_DIR}/appicontypestests.cpp
     ${CMAKE_CURRENT_LIST_DIR}/fontdawshortcutsdefaulttests.cpp
     ${CMAKE_CURRENT_LIST_DIR}/fontdawtabcommandmenutests.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/fontdawsettingscarryovertests.cpp # FontDaw (FD-241)
+    ${CMAKE_CURRENT_LIST_DIR}/../../app/internal/fontdawsettingscarryover.cpp # FontDaw (FD-241): the app's code, Qt Core only
 )
 
 set(MODULE_TEST_INCLUDE

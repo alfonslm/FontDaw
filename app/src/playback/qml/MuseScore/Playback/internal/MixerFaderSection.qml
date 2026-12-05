@@ -38,6 +38,18 @@ MixerPanelSection {
         height: childrenRect.height
         width: root.channelItemWidth
 
+        //! FontDaw (FD-216): the master's meter. In Mixing it keeps the fader's scale (to +12 dB, FD-191); in
+        //! Mastering 0 dBFS is at the top. In both it is red from -1 dBFS.
+        readonly property bool isMaster: channelItem.type === MixerChannelItem.Master
+        readonly property bool meterEndsAtFullScale: isMaster && channelItem.masteringMode
+        readonly property real meterMax: meterEndsAtFullScale ? 0.0 : 12.0
+        readonly property real meterRedFrom: isMaster ? -1.0 : 0.0
+
+        function meterPosition(db) {
+            var pos = channelItem.faderPosition(db)
+            return meterEndsAtFullScale ? pos / channelItem.faderPosition(0.0) : pos
+        }
+
         property string accessibleName: (Boolean(root.needReadChannelName) ? channelItem.title + " " : "") + root.headerTitle
 
         Row {
@@ -80,15 +92,35 @@ MixerPanelSection {
 
                 VolumePressureMeter {
                     id: leftPressure
-                    positionOf: function(db) { return content.channelItem.faderPosition(db) }
+                    positionOf: function(db) { return content.meterPosition(db) }
                     currentVolumePressure: content.channelItem.leftChannelPressure
+                    peakHoldVolumePressure: content.channelItem.leftPeakHold
+                    maxDisplayedVolumePressure: content.meterMax
+                    redFromVolumePressure: content.meterRedFrom
+
+                    onClipLightPressed: root.model.resetPeakHolds() // FontDaw (FD-236): every strip
                 }
 
                 VolumePressureMeter {
                     id: rightPressure
-                    positionOf: function(db) { return content.channelItem.faderPosition(db) }
+                    positionOf: function(db) { return content.meterPosition(db) }
                     currentVolumePressure: content.channelItem.rightChannelPressure
+                    peakHoldVolumePressure: content.channelItem.rightPeakHold
+                    maxDisplayedVolumePressure: content.meterMax
+                    redFromVolumePressure: content.meterRedFrom
                     showRuler: true
+
+                    onClipLightPressed: root.model.resetPeakHolds() // FontDaw (FD-236): every strip
+
+                    //! FontDaw (FD-236): one keyboard stop per strip for the reset, after the fader
+                    navigation.panel: content.channelItem.panel
+                    navigation.row: root.navigationRowStart + 1
+                    navigation.accessible.name: content.accessibleName + " " + qsTrc("playback", "Reset peaks")
+                    navigation.onActiveChanged: {
+                        if (navigation.active) {
+                            root.navigateControlIndexChanged({row: navigation.row, column: navigation.column})
+                        }
+                    }
                 }
             }
         }

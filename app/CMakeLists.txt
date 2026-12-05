@@ -83,8 +83,6 @@ set(MUSE_APP_BUILD_MODE "dev" CACHE STRING "Build mode")
 
 set(MUSESCORE_REVISION "" CACHE STRING "Build revision")
 
-option(MUSE_MODULE_DOCKWINDOW_KDDOCKWIDGETS_V2 "Use KDDockWidgets v2" ON)
-
 include(${MUSE_FRAMEWORK_SRC_PATH}/cmake/MuseDeclareOptions.cmake)
 
 # Modules (alphabetical order please)
@@ -153,6 +151,10 @@ option(MUE_BUILD_POINTERTOOLS_MODULE "Build pointer tools module" ON)
 option(MUE_BUILD_POINTERTOOLS_QML "Build pointer tools QML" ${MUE_BUILD_POINTERTOOLS_MODULE})
 option(MUE_BUILD_POINTERTOOLS_TESTS "Build pointer tools tests" ${MUE_BUILD_POINTERTOOLS_MODULE})
 
+# FontDaw: score repair on open, FD-240 (src/scorerepair)
+option(MUE_BUILD_SCOREREPAIR_MODULE "Build score repair module" ON)
+option(MUE_BUILD_SCOREREPAIR_TESTS "Build score repair tests" ${MUE_BUILD_SCOREREPAIR_MODULE})
+
 # TODO(FontDaw FEATURES build order): declare options for the new modules next to this one:
 # MUE_BUILD_RECORDING_MODULE, MUE_BUILD_PIANOROLL_MODULE (default OFF until each one builds).
 option(MUE_BUILD_PLAYBACK_MODULE "Build playback module" ON)
@@ -170,7 +172,9 @@ option(MUE_BUILD_APPSHELL_TESTS "Build appshell tests (header-only parts)" ON) #
 option(MUE_BUILD_MACOS_INTEGRATION "Build macOS integration module" ON)
 
 # === Setup ===
-option(MUE_DOWNLOAD_SOUNDFONT "Download the latest soundfont version as part of the build process" ON)
+# FontDaw: OFF by default (owner, 30 November 2026). The download replaces share/sound/MS Basic.sf3
+# with MuseScore's latest; FontDaw ships its own adjusted copy and updates it only in a release (FD-033).
+option(MUE_DOWNLOAD_SOUNDFONT "Download the latest soundfont version as part of the build process" OFF)
 
 # === Pack ===
 option(MUE_RUN_LRELEASE "Generate .qm files" ON)
@@ -210,6 +214,7 @@ set(QT_CONCURRENT_SUPPORTED ON)
 set(QT_NO_PRIVATE_MODULE_WARNING ON)
 set(MUSE_MODULE_MULTIWINDOWS_SINGLEPROC_MODE ON)
 set(MUSE_MODULE_SHORTCUTS_V2 ON)
+set(MUSE_MODULE_RCOMMAND_HANDLER_AUTOUNBLOCK OFF)
 
 if(EXISTS "${CMAKE_CURRENT_LIST_DIR}/SetupConfigure.local.cmake")
     include(${CMAKE_CURRENT_LIST_DIR}/SetupConfigure.local.cmake)

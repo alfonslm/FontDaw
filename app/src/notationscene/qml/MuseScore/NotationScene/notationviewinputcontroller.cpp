@@ -50,7 +50,8 @@
 #include "notation/inotationstyle.h"
 #include "notation/inotationviewstate.h" // IWYU pragma: keep
 
-#include "notationscene/notationcommands.h"
+#include "notation/notationcommands.h"
+#include "notation/fontdawviewmodes.h" // FontDaw (FD-174)
 
 using namespace muse::rcommand;
 using namespace mu;
@@ -95,6 +96,7 @@ void NotationViewInputController::init()
 
     if (!m_readonly) {
         commandsController()->setViewController(this);
+        m_registeredWithCommandsController = commandsController(); // FontDaw (FD-226)
 
         onNotationChanged();
         projectSession()->currentNotationChanged().onNotify(this, [this]() {
@@ -112,8 +114,11 @@ void NotationViewInputController::init()
 
 void NotationViewInputController::deinit()
 {
-    if (commandsController()->viewController() == this) {
-        commandsController()->setViewController(nullptr);
+    //! FontDaw (FD-226): the context may already be destroyed (a window closed, its view deleted later);
+    //! then the commands controller is gone too and holds no pointer to this view
+    const std::shared_ptr<INotationCommandsController> commands = m_registeredWithCommandsController.lock();
+    if (commands && commands->viewController() == this) {
+        commands->setViewController(nullptr);
     }
 }
 
@@ -535,7 +540,7 @@ void NotationViewInputController::movePage(int direction)
     if (!notation) {
         return;
     }
-    if (notation->viewMode() != ViewMode::PAGE) {
+    if (!mu::notation::fontdaw::isPagedViewMode(notation->viewMode())) { // FontDaw (FD-174)
         moveScreen(direction);
         return;
     }
@@ -1561,9 +1566,12 @@ void NotationViewInputController::updateHover()
         return;
     }
 
+    //! FontDaw (FD-226): the hover timer can fire after the window's context is gone and before the
+    //! view's deferred deletion; the playback controller is null then
+    const auto playback = playbackController();
     const bool suppressed = !m_hoverPosValid
                             // FontDaw (FD-057 / PR 3 adds the setting that turns it on while playing)
-                            || playbackController()->isPlaying()
+                            || !playback || playback->isPlaying()
                             || m_view->isNoteEnterMode()
                             || m_readonly
                             // a mouse button is held: a press, a drag, a canvas drag or a range drag
@@ -1756,7 +1764,8 @@ QVariant NotationViewInputController::inputMethodQuery(Qt::InputMethodQuery quer
 
 void NotationViewInputController::dragEnterEvent(QDragEnterEvent* event)
 {
-    if (m_readonly) {
+    //! NOTE Another drop would replace the one that waits for the user's answer
+    if (m_readonly || m_pendingDrop) {
         event->ignore();
         return;
     }
@@ -1863,7 +1872,10 @@ void NotationViewInputController::dragLeaveEvent(QDragLeaveEvent*)
         dropEvent(m_lastDragMoveEvent);
     }
 
-    viewInteraction()->endDrop();
+    //! NOTE The drop that waits for the user's answer is ended after the answer
+    if (!m_pendingDrop) {
+        viewInteraction()->endDrop();
+    }
     m_mouseDownInfo.dragAction = MouseDownInfo::Nothing;
 }
 
@@ -1908,10 +1920,78 @@ bool NotationViewInputController::dropEvent(const DragMoveEvent& event, const QM
         bool isMove = isInternal && event.dropAction == Qt::MoveAction;
         isAccepted = viewInteraction()->dropRange(mimeData->data(mimeStaffListFormat), pos, isMove);
     } else {
-        isAccepted = viewInteraction()->dropSingle(pos, modifiers);
+        isAccepted = dropSingle(pos, modifiers);
     }
 
     return isAccepted;
+}
+
+bool NotationViewInputController::dropSingle(const PointF& pos, Qt::KeyboardModifiers modifiers)
+{
+    INotationInteractionPtr interaction = viewInteraction();
+    const Ret canDrop = interaction->canDropSingle(pos);
+    const bool needsInstrument = interaction->isDroppingInstrumentChange();
+
+    if (canDrop && !needsInstrument) {
+        return interaction->dropSingle(pos, modifiers);
+    }
+
+    //! NOTE The element is dropped once the user confirms the drop and/or chooses the instrument,
+    //! and the drop is kept until then
+    m_pendingDrop = PendingDrop { interaction, pos, modifiers };
+
+    if (canDrop) {
+        selectInstrumentForPendingDrop();
+        return true;
+    }
+
+    interactive()->askToContinue(canDrop).onResolve(this, [this, needsInstrument](bool proceed) {
+        if (proceed && needsInstrument) {
+            selectInstrumentForPendingDrop();
+        } else {
+            finishPendingDrop(proceed);
+        }
+    });
+
+    return true;
+}
+
+void NotationViewInputController::selectInstrumentForPendingDrop()
+{
+    //! NOTE The notation may be closed while the user confirms the drop
+    if (m_pendingDrop->interaction.expired()) {
+        finishPendingDrop(false);
+        return;
+    }
+
+    selectInstrumentScenario()->selectInstrument()
+    .onResolve(this, [this](const InstrumentTemplate& instrument) {
+        finishPendingDrop(true, instrument);
+    })
+    .onReject(this, [this](int, const std::string&) {
+        finishPendingDrop(false);
+    });
+}
+
+void NotationViewInputController::finishPendingDrop(bool drop, const std::optional<InstrumentTemplate>& instrument)
+{
+    IF_ASSERT_FAILED(m_pendingDrop) {
+        return;
+    }
+
+    const PendingDrop pendingDrop = *m_pendingDrop;
+    m_pendingDrop.reset();
+
+    INotationInteractionPtr interaction = pendingDrop.interaction.lock();
+    if (!interaction) {
+        return;
+    }
+
+    if (drop) {
+        interaction->dropSingle(pendingDrop.pos, pendingDrop.modifiers, instrument);
+    }
+
+    interaction->endDrop();
 }
 
 std::vector<int> NotationViewInputController::pitchesBeingDragged() const
@@ -1970,6 +2050,11 @@ muse::PointF NotationViewInputController::selectionElementPos() const
     return muse::PointF();
 }
 
+bool NotationViewInputController::elementHasEditPopup(const EngravingItem* item) const
+{
+    return AbstractElementPopupModel::hasElementEditPopup(item);
+}
+
 void NotationViewInputController::togglePopupForItemIfSupports(const EngravingItem* item)
 {
     if (!item) {
@@ -1978,7 +2063,7 @@ void NotationViewInputController::togglePopupForItemIfSupports(const EngravingIt
 
     ElementType type = item->type();
 
-    if (AbstractElementPopupModel::hasElementEditPopup(item)) {
+    if (elementHasEditPopup(item)) {
         m_view->toggleElementPopup(type);
     }
 }

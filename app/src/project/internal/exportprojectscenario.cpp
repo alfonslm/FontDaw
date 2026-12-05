@@ -50,6 +50,14 @@ using namespace mu::project;
 using namespace mu::notation;
 using muse::async::Promise;
 
+//! NOTE FontDaw: added to the main score's file name for its tempo map, e.g. "Song (tempo map).mid" (FD-194)
+static std::string midiTempoMapFilenameAddition()
+{
+    //: Added in brackets to the file name of a MIDI file that holds only the score's tempo map.
+    //: Please use only characters that are valid for filenames.
+    return " (" + muse::trc("project/export", "tempo map") + ")";
+}
+
 struct ExportProjectScenario::ExportState {
     INotationPtrList notations;
     std::vector<ViewMode> viewModes;
@@ -61,6 +69,11 @@ struct ExportProjectScenario::ExportState {
 
     muse::io::path_t destinationPath;
     bool openDestinationFolderOnExport = false;
+
+    //! NOTE FontDaw: see IExportProjectScenario::exportScores(); the files written so far, and the peak of each
+    bool askAboutClipping = false;
+    std::vector<muse::io::path_t> writtenPaths;
+    std::vector<ExportedFilePeak> filePeaks;
 
     Progress* writerProgress = nullptr;
     Promise<Ret>::Resolve resolve;
@@ -95,8 +108,9 @@ std::vector<INotationWriter::UnitType> ExportProjectScenario::supportedUnitTypes
     return writer->supportedUnitTypes();
 }
 
-RetVal<muse::io::path_t> ExportProjectScenario::askExportPath(const INotationPtrList& notations, const ExportType& exportType,
-                                                              INotationWriter::UnitType unitType, muse::io::path_t defaultDirPath) const
+Promise<muse::io::path_t> ExportProjectScenario::askExportPath(const INotationPtrList& notations, const ExportType& exportType,
+                                                               INotationWriter::UnitType unitType, muse::io::path_t defaultDirPath,
+                                                               bool withMidiTempoMap) const
 {
     INotationProjectPtr project = context()->project();
 
@@ -106,8 +120,8 @@ RetVal<muse::io::path_t> ExportProjectScenario::askExportPath(const INotationPtr
     // types in the save dialog and therefore we can put the file dialog in charge of
     // asking the user whether an existing file should be overridden. Otherwise, we
     // will take care of that ourselves.
-    bool isCreatingOnlyOneFile = guessIsCreatingOnlyOneFile(notations, unitType);
-    bool isExportingOnlyOneScore = notations.size() == 1;
+    bool isCreatingOnlyOneFile = guessIsCreatingOnlyOneFile(notations, unitType, withMidiTempoMap);
+    bool isExportingOnlyOneScore = notations.size() + (withMidiTempoMap ? 1 : 0) == 1; // FontDaw: the tempo map is a file (FD-194)
 
     if (unitType == INotationWriter::UnitType::MULTI_PART && !isExportingOnlyOneScore) {
         bool containsMaster = std::find_if(notations.cbegin(), notations.cend(), [this](INotationPtr notation) {
@@ -122,7 +136,9 @@ RetVal<muse::io::path_t> ExportProjectScenario::askExportPath(const INotationPtr
             filenameAddition = "-" + muse::trc("project/export", "Parts");
         }
     } else if (isExportingOnlyOneScore) {
-        if (!isMainNotation(notations.front())) {
+        if (notations.empty()) {
+            filenameAddition = midiTempoMapFilenameAddition(); // FontDaw: only the tempo map (FD-194)
+        } else if (!isMainNotation(notations.front())) {
             filenameAddition = "-" + io::escapeFileName(notations.front()->name()).toStdString();
         }
 
@@ -140,20 +156,19 @@ RetVal<muse::io::path_t> ExportProjectScenario::askExportPath(const INotationPtr
                       .appendingSuffix(exportType.suffixes.front().toStdString());
     }
 
-    RetVal<muse::io::path_t> exportPath;
-    exportPath.val = interactive()->selectSavingFileSync(muse::trc("project/export", "Export"), defaultPath,
-                                                         exportType.filter(), isCreatingOnlyOneFile);
-    exportPath.ret = !exportPath.val.empty();
-
-    return exportPath;
+    return interactive()->selectSavingFile(muse::trc("project/export", "Export"), defaultPath, exportType.filter(), isCreatingOnlyOneFile);
 }
 
 Promise<Ret> ExportProjectScenario::exportScores(notation::INotationPtrList notations, const muse::io::path_t destinationPath,
-                                                 INotationWriter::UnitType unitType, bool openDestinationFolderOnExport) const
+                                                 INotationWriter::UnitType unitType, bool openDestinationFolderOnExport,
+                                                 bool askAboutClipping, bool withMidiTempoMap) const
 {
-    return async::make_promise<Ret>([this, notations, destinationPath, unitType, openDestinationFolderOnExport](auto resolve) {
-        m_pendingExports.push_back([this, notations, destinationPath, unitType, openDestinationFolderOnExport, resolve]() {
-            startExport(notations, destinationPath, unitType, openDestinationFolderOnExport, resolve);
+    return async::make_promise<Ret>([this, notations, destinationPath, unitType, openDestinationFolderOnExport,
+                                     askAboutClipping, withMidiTempoMap](auto resolve) {
+        m_pendingExports.push_back([this, notations, destinationPath, unitType, openDestinationFolderOnExport, askAboutClipping,
+                                    withMidiTempoMap, resolve]() {
+            startExport(notations, destinationPath, unitType, openDestinationFolderOnExport, askAboutClipping, withMidiTempoMap,
+                        resolve);
         });
 
         //! NOTE The exports go one after another, so that they do not change the view modes of each other.
@@ -184,7 +199,7 @@ void ExportProjectScenario::startNextExportLater() const
 
 void ExportProjectScenario::startExport(const notation::INotationPtrList& notations, const muse::io::path_t& destinationPath,
                                         INotationWriter::UnitType unitType, bool openDestinationFolderOnExport,
-                                        const Promise<Ret>::Resolve& resolve) const
+                                        bool askAboutClipping, bool withMidiTempoMap, const Promise<Ret>::Resolve& resolve) const
 {
     std::string suffix = io::suffix(destinationPath);
     INotationWriterPtr writer = writers()->writer(suffix);
@@ -201,8 +216,14 @@ void ExportProjectScenario::startExport(const notation::INotationPtrList& notati
         return;
     }
 
+    // FontDaw: the tempo map file is written by the MIDI writer only (FD-194)
+    if (withMidiTempoMap && suffix != "mid" && suffix != "midi" && suffix != "kar") {
+        LOGW() << "a tempo map is exported to MIDI only, not to: " << suffix;
+        withMidiTempoMap = false;
+    }
+
     // Make sure we do this in the same as we did it in `askExportPath`, so before initializing notations
-    bool isCreatingOnlyOneFile = guessIsCreatingOnlyOneFile(notations, unitType);
+    bool isCreatingOnlyOneFile = guessIsCreatingOnlyOneFile(notations, unitType, withMidiTempoMap);
 
     // The user might have selected not-yet-inited excerpts
     ExcerptNotationList excerptsToInit;
@@ -232,12 +253,13 @@ void ExportProjectScenario::startExport(const notation::INotationPtrList& notati
     state->notations = notations;
     state->destinationPath = destinationPath;
     state->openDestinationFolderOnExport = openDestinationFolderOnExport;
+    state->askAboutClipping = askAboutClipping;
 
     // Backup view modes
     state->viewModes = viewModes(notations);
     setViewModes(notations, ViewMode::PAGE);
 
-    state->files = exportFiles(notations, destinationPath, writer, unitType, isCreatingOnlyOneFile);
+    state->files = exportFiles(notations, destinationPath, writer, unitType, isCreatingOnlyOneFile, withMidiTempoMap);
 
     //! NOTE FontDaw: when a writer can render several notations at the same time (currently only audio),
     //! take that path instead of doing a full separate write() per notation: it behaves like a single
@@ -292,8 +314,13 @@ void ExportProjectScenario::setExportInfo(const ExportInfo& exportInfo)
 }
 
 bool ExportProjectScenario::guessIsCreatingOnlyOneFile(const notation::INotationPtrList& notations,
-                                                       INotationWriter::UnitType unitType) const
+                                                       INotationWriter::UnitType unitType, bool withMidiTempoMap) const
 {
+    // FontDaw: the tempo map is one more file (FD-194)
+    if (withMidiTempoMap) {
+        return notations.empty();
+    }
+
     switch (unitType) {
     case INotationWriter::UnitType::PER_PAGE: {
         if (notations.size() == 1) {
@@ -333,11 +360,12 @@ std::vector<ExportProjectScenario::ExportFile> ExportProjectScenario::exportFile
                                                                                   const muse::io::path_t& destinationPath,
                                                                                   INotationWriterPtr writer,
                                                                                   INotationWriter::UnitType unitType,
-                                                                                  bool isCreatingOnlyOneFile) const
+                                                                                  bool isCreatingOnlyOneFile,
+                                                                                  bool withMidiTempoMap) const
 {
     std::vector<ExportFile> files;
 
-    bool isExportingOnlyOneScore = notations.size() == 1;
+    bool isExportingOnlyOneScore = notations.size() + (withMidiTempoMap ? 1 : 0) == 1; // FontDaw: the tempo map is a file (FD-194)
 
     INotationWriter::Options options {
         { INotationWriter::OptionKey::UNIT_TYPE, Val(unitType) },
@@ -380,6 +408,25 @@ std::vector<ExportProjectScenario::ExportFile> ExportProjectScenario::exportFile
                     return writer->writeList(notations, destinationDevice, options);
                 } });
     } break;
+    }
+
+    // FontDaw: the main score's tempo map only, named like the main score with an addition (FD-194)
+    if (withMidiTempoMap) {
+        muse::io::path_t tempoMapPath = destinationPath;
+        if (!isCreatingOnlyOneFile) {
+            tempoMapPath = io::dirpath(destinationPath) + "/" + io::completeBasename(destinationPath);
+            tempoMapPath += midiTempoMapFilenameAddition();
+            tempoMapPath += "." + io::suffix(destinationPath);
+        }
+        const INotationPtr mainNotation = masterNotation()->notation();
+        const INotationWriter::Options tempoMapOptions {
+            { INotationWriter::OptionKey::UNIT_TYPE, Val(unitType) },
+            { INotationWriter::OptionKey::MIDI_TEMPO_MAP_ONLY, Val(true) },
+        };
+
+        files.push_back({ tempoMapPath, [writer, mainNotation, tempoMapOptions](IODevice& destinationDevice) {
+                    return writer->write(mainNotation, destinationDevice, tempoMapOptions);
+                } });
     }
 
     return files;
@@ -439,6 +486,7 @@ void ExportProjectScenario::exportNextFiles(const ExportStatePtr& state) const
 
         Ret ret = writeFile(file);
         if (ret) {
+            collectWrittenFiles(state, { file.path }, ret);
             state->moveToNextFile();
             continue;
         }
@@ -461,13 +509,104 @@ void ExportProjectScenario::exportNextFiles(const ExportStatePtr& state) const
             return;
         }
 
-        finishExport(state, ret);
-        return;
+        if (!ret) {
+            finishExport(state, ret);
+            return;
+        }
+
+        std::vector<muse::io::path_t> paths;
+        for (size_t index : state->batchFileIndexes) {
+            paths.push_back(state->files.at(index).path);
+        }
+        collectWrittenFiles(state, paths, ret);
     }
 
     //! NOTE FontDaw: also reached by a batch part export whose files were all skipped
     //! (the user declined to replace them): nothing to do
-    finishExport(state, muse::make_ok());
+    finishOrAskAboutClipping(state);
+}
+
+void ExportProjectScenario::collectWrittenFiles(const ExportStatePtr& state, const std::vector<muse::io::path_t>& paths,
+                                                const Ret& ret) const
+{
+    state->writtenPaths.insert(state->writtenPaths.end(), paths.begin(), paths.end());
+
+    const std::vector<ExportedFilePeak> peaks = ExportClipWarning::peaksFromRet(ret, paths);
+    state->filePeaks.insert(state->filePeaks.end(), peaks.begin(), peaks.end());
+}
+
+void ExportProjectScenario::finishOrAskAboutClipping(const ExportStatePtr& state) const
+{
+    const ClippingFiles clipping = ExportClipWarning::findClippingFiles(state->filePeaks);
+    if (clipping.files.empty()) {
+        finishExport(state, muse::make_ok());
+        return;
+    }
+
+    const bool mayAsk = state->askAboutClipping && audioExportConfiguration() && audioExportConfiguration()->warnWhenClipping();
+    if (!mayAsk) {
+        for (const ClippingFile& file : clipping.files) {
+            LOGW() << "The mix of " << file.path << " goes above full scale, peak: " << file.peak;
+        }
+
+        finishExport(state, muse::make_ok());
+        return;
+    }
+
+    constexpr int ExportAnyway = static_cast<int>(IInteractive::Button::CustomButton) + 1;
+
+    const QString files = QString::fromStdString(ExportClipWarning::formatFileList(clipping.files));
+    const std::string text = clipping.onlyLossy
+                             ? muse::qtrc("project/export",
+                                          "The mix goes above full scale (0 dBFS) in these files:\n%1\n\n"
+                                          "This format stores the peaks above full scale, but they may clip when the file is played. "
+                                          "A 32-bit float WAV keeps them exactly; or lower the master volume and export again.\n\n"
+                                          "Cancel deletes the exported files.").arg(files).toStdString()
+                             : muse::qtrc("project/export",
+                                          "The mix goes above full scale (0 dBFS) in these files:\n%1\n\n"
+                                          "In this format the peaks above full scale are clipped. "
+                                          "A 32-bit float WAV keeps them; or lower the master volume and export again.\n\n"
+                                          "Cancel deletes the exported files.").arg(files).toStdString();
+
+    interactive()->warning(
+        muse::trc("project/export", "The exported audio is louder than full scale"),
+        IInteractive::Text(text), {
+        IInteractive::ButtonData(ExportAnyway, muse::trc("project/export", "Export anyway"), true /*accent*/),
+        interactive()->buttonData(IInteractive::Button::Cancel)
+    }, ExportAnyway, IInteractive::Option::WithIcon | IInteractive::Option::WithDontShowAgainCheckBox)
+    .onResolve(this, [this, state](const IInteractive::Result& result) {
+        if (!result.showAgain() && audioExportConfiguration()) {
+            audioExportConfiguration()->setWarnWhenClipping(false);
+        }
+
+        if (result.button() == ExportAnyway) {
+            finishExport(state, muse::make_ok());
+            return;
+        }
+
+        for (const muse::io::path_t& path : state->writtenPaths) {
+            if (!removeFileWithRetry(path)) {
+                LOGE() << "Could not remove the exported file " << path;
+            }
+        }
+
+        finishExport(state, make_ret(Ret::Code::Cancel));
+    });
+}
+
+bool ExportProjectScenario::removeFileWithRetry(const muse::io::path_t& path) const
+{
+    //! NOTE On Windows, remove() may fail immediately after close()
+    //! because the file lock has not been released yet
+    for (int i = 0; i < 10; ++i) {
+        if (fileSystem()->remove(path)) {
+            return true;
+        }
+
+        std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    }
+
+    return false;
 }
 
 Ret ExportProjectScenario::writeBatchPartFiles(const ExportStatePtr& state) const
@@ -599,15 +738,7 @@ Ret ExportProjectScenario::writeFile(const ExportFile& file) const
             return ret;
         }
 
-        // On Windows, remove() may fail immediately after close()
-        // because the file lock has not been released yet
-        for (int i = 0; i < 10; ++i) {
-            if (fileSystem()->remove(file.path)) {
-                return ret;
-            }
-
-            std::this_thread::sleep_for(std::chrono::milliseconds(100));
-        }
+        removeFileWithRetry(file.path);
     }
 
     return ret;
@@ -633,7 +764,7 @@ Ret ExportProjectScenario::doExportPartsInOnePass(INotationWriterPtr writer, con
         }
 
         for (size_t i = 0; i < files.size(); ++i) {
-            fileSystem()->remove(filePaths.at(i));
+            removeFileWithRetry(filePaths.at(i));
         }
     };
 

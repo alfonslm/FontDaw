@@ -499,10 +499,9 @@ Promise<Ret> SaveProjectScenario::saveProjectLocally(const muse::io::path_t& fil
     return warnScoreHasBecomeCorruptedAfterSave(ret).then<Ret>(this, [this, filePath, saveMode, ret](int btn, auto resolve) {
         switch (btn) {
             case RETRY_SAVE_BTN_ID: {
-                // Retry the save. Do not create a backup this time because the target file has been corrupted
-                // already. Creating a backup file of a corrupted file now makes no sense and will corrupt
-                // the healthy backup file created on the first save attempt.
-                saveProjectLocally(filePath, saveMode, false /*createBackup*/).onResolve(this, [resolve](const Ret& retryRet) {
+                // FontDaw (FD-213): the target is only replaced after the new file passed validation, so a
+                // failed save leaves it intact. Retry with the default backup of the healthy previous file.
+                saveProjectLocally(filePath, saveMode, true /*createBackup*/).onResolve(this, [resolve](const Ret& retryRet) {
                     (void)resolve(retryRet);
                 });
 

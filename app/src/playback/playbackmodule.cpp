@@ -35,6 +35,7 @@
 #include "internal/soundprofilesrepository.h"
 #include "internal/knownaudiopluginsconfigurator.h"
 #include "internal/playbackcommandscontroller.h"
+#include "internal/mixerpeakholds.h"
 
 using namespace mu::playback;
 using namespace muse;
@@ -85,11 +86,13 @@ void PlaybackContext::registerExports()
     m_commandsController = std::make_shared<PlaybackCommandsController>(iocContext());
     m_playbackController = std::make_shared<PlaybackController>(iocContext());
     m_soundProfileRepo = std::make_shared<SoundProfilesRepository>(iocContext());
+    m_mixerPeakHolds = std::make_shared<MixerPeakHolds>(iocContext()); // FontDaw (FD-236)
 
     ioc()->registerExport<IPlaybackCommandsController>(mname, m_commandsController);
     ioc()->registerExport<IPlaybackController>(mname, m_playbackController);
     ioc()->registerExport<IPlaybackState>(mname, m_playbackController);
     ioc()->registerExport<ISoundProfilesRepository>(mname, m_soundProfileRepo);
+    ioc()->registerExport<IMixerPeakHolds>(mname, m_mixerPeakHolds);
 }
 
 void PlaybackContext::resolveImports()
@@ -110,9 +113,11 @@ void PlaybackContext::onInit(const IApplication::RunMode& mode)
     }
 
     m_soundProfileRepo->init();
+    m_mixerPeakHolds->init(); // FontDaw (FD-236): only the app's Mixer shows them
 }
 
 void PlaybackContext::onDeinit()
 {
+    m_mixerPeakHolds->deinit();
     m_playbackController->deinit();
 }

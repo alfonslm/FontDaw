@@ -1687,6 +1687,7 @@ Q_ENUM_NS(LayoutFlag);
 
 enum class LayoutMode {
     PAGE             = int(mu::engraving::LayoutMode::PAGE),
+    // FontDaw (FD-174): FLOAT set by a plug-in is upstream's reflow layout, not the app's Draft view
     FLOAT            = int(mu::engraving::LayoutMode::FLOAT),
     LINE             = int(mu::engraving::LayoutMode::LINE),
     SYSTEM           = int(mu::engraving::LayoutMode::SYSTEM),

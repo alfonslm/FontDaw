@@ -72,6 +72,8 @@ set(MODULE_TEST_SRC
     ${CMAKE_CURRENT_LIST_DIR}/midi/midirenderer_bend_tests.cpp
     #${CMAKE_CURRENT_LIST_DIR}/midimapping_tests.cpp doesn't compile and needs actualization
     ${CMAKE_CURRENT_LIST_DIR}/note_tests.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/noteinputmeasurerepeat_tests.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/editmeasurerepeat_tests.cpp
     ${CMAKE_CURRENT_LIST_DIR}/parent_tests.cpp
     ${CMAKE_CURRENT_LIST_DIR}/parts_tests.cpp
     ${CMAKE_CURRENT_LIST_DIR}/partialtie_tests.cpp
@@ -87,6 +89,7 @@ set(MODULE_TEST_SRC
     ${CMAKE_CURRENT_LIST_DIR}/split_tests.cpp
     ${CMAKE_CURRENT_LIST_DIR}/splitstaff_tests.cpp
     ${CMAKE_CURRENT_LIST_DIR}/staffmove_tests.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/stafftype_tests.cpp
     ${CMAKE_CURRENT_LIST_DIR}/stavecentering_tests.cpp
     ${CMAKE_CURRENT_LIST_DIR}/stavesharing_tests.cpp
     ${CMAKE_CURRENT_LIST_DIR}/styledproperties_rw_tests.cpp
@@ -95,6 +98,7 @@ set(MODULE_TEST_SRC
     ${CMAKE_CURRENT_LIST_DIR}/playedbeatmap_tests.cpp
     ${CMAKE_CURRENT_LIST_DIR}/tempotimeline_tests.cpp
     ${CMAKE_CURRENT_LIST_DIR}/textbase_tests.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/textstyle_tests.cpp
     #${CMAKE_CURRENT_LIST_DIR}/textedit_tests.cpp doesn't compile and needs actualization
     ${CMAKE_CURRENT_LIST_DIR}/timesig_tests.cpp
     ${CMAKE_CURRENT_LIST_DIR}/tools_tests.cpp
@@ -113,6 +117,9 @@ set(MODULE_TEST_SRC
     ${CMAKE_CURRENT_LIST_DIR}/automation/utils/automationtestutils.h
     ${CMAKE_CURRENT_LIST_DIR}/page_locks_tests.cpp
     ${CMAKE_CURRENT_LIST_DIR}/savehiddenparts_tests.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/savethumbnail_tests.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/stafftypechange_linked_tests.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/stafftypechange_dup_tests.cpp
     ${CMAKE_CURRENT_LIST_DIR}/automation/automation_tests.cpp
     ${CMAKE_CURRENT_LIST_DIR}/automation/automationrw_tests.cpp
     ${CMAKE_CURRENT_LIST_DIR}/automation/scoreautomationcontroller_tests.cpp
@@ -120,6 +127,8 @@ set(MODULE_TEST_SRC
     ${CMAKE_CURRENT_LIST_DIR}/mocks/engravingconfigurationmock.h
 
     ${CMAKE_CURRENT_LIST_DIR}/lv_tests.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/lineviewrange_tests.cpp # FontDaw (FD-258)
+    ${CMAKE_CURRENT_LIST_DIR}/freeze_tests.cpp
 )
 
 if (MUE_BUILD_ENGRAVING_DEVTOOLS)

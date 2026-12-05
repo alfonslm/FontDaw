@@ -286,8 +286,9 @@ protected:
 
     void givenAudioExportSucceeds()
     {
-        ON_CALL(*m_exportScenario, exportScores(_, _, _, _))
-        .WillByDefault([this](notation::INotationPtrList, const io::path_t& destinationPath, INotationWriter::UnitType, bool) {
+        ON_CALL(*m_exportScenario, exportScores(_, _, _, _, _, _))
+        .WillByDefault([this](notation::INotationPtrList, const io::path_t& destinationPath, INotationWriter::UnitType, bool, bool,
+                              bool) {
             m_exportedMp3Paths.push_back(destinationPath.toQString());
             QFile file(destinationPath.toQString());
             bool ok = file.open(QIODevice::WriteOnly) && file.write("fake mp3 data") > 0;
@@ -934,18 +935,17 @@ TEST_F(SaveProjectScenarioTests, SaveProjectAt_CorruptedOnOpeningAndCloudTarget_
 
 // ─── The score became corrupted while being written ──────────────────────────
 
-TEST_F(SaveProjectScenarioTests, SaveProjectLocally_CorruptedOnSaveAndRetry_RewritesWithoutABackup)
+TEST_F(SaveProjectScenarioTests, SaveProjectLocally_CorruptedOnSaveAndRetry_RewritesWithTheDefaultBackup)
 {
     //! [GIVEN] A write that corrupts the file, and a user who chooses "Try again"...
     const io::path_t path = "score.mscz";
     ON_CALL(*m_interactive, error(_, _, _, _, _, _))
     .WillByDefault([] { return dialogResult(RETRY_SAVE_BTN_ID); });
 
-    //! [THEN] The retry deliberately skips the backup: the target is already corrupted, and backing it
-    //! up again would overwrite the healthy backup made on the first attempt
+    //! [THEN] FontDaw (FD-213): the retry makes the backup as usual: the target is only replaced after
+    //! the new file passed validation, so it is still the healthy previous version
     EXPECT_CALL(*m_project, save(path, SaveMode::Save, true))
-    .WillOnce(Return(make_ret(Err::CorruptionUponSavingError)));
-    EXPECT_CALL(*m_project, save(path, SaveMode::Save, false))
+    .WillOnce(Return(make_ret(Err::CorruptionUponSavingError)))
     .WillOnce(Return(make_ok()));
 
     //! [WHEN] Saving it, then letting the deferred retry run...
@@ -1271,7 +1271,7 @@ TEST_F(SaveProjectScenarioTests, SaveProjectToCloud_AudioCannotBeRendered_DoesNo
     //! [GIVEN] A public score, which always needs an mp3, whose export fails...
     givenReachableCloud();
     givenUserConfirmsCloudDialog();
-    ON_CALL(*m_exportScenario, exportScores(_, _, _, _))
+    ON_CALL(*m_exportScenario, exportScores(_, _, _, _, _, _))
     .WillByDefault([] { return resolvedPromise(make_ret(Ret::Code::UnknownError)); });
 
     //! [THEN] Nothing is uploaded, because a public score without audio has no web playback
@@ -1536,7 +1536,7 @@ TEST_F(SaveProjectScenarioTests, Publish_AudioCannotBeRendered_ReportsFailure)
 
     //! [THEN] The export of the current score is attempted and fails, and nothing is uploaded
     EXPECT_CALL(*m_exportScenario, exportScores(notation::INotationPtrList { m_notation }, _,
-                                                INotationWriter::UnitType::PER_PART, false))
+                                                INotationWriter::UnitType::PER_PART, false, false, false))
     .WillOnce([] { return resolvedPromise(make_ret(Ret::Code::UnknownError)); });
     EXPECT_CALL(*m_museScoreComService, uploadScore(_, _, _, _, _)).Times(0);
 
@@ -1591,8 +1591,9 @@ TEST_F(SaveProjectScenarioTests, Publish_AnotherScoreBecomesCurrentDuringTheAudi
     ON_CALL(*m_project, writeToDevice(_)).WillByDefault(Return(make_ok()));
 
     auto otherProject = std::make_shared<NiceMock<NotationProjectMock> >();
-    ON_CALL(*m_exportScenario, exportScores(_, _, _, _))
-    .WillByDefault([this, otherProject](notation::INotationPtrList, const io::path_t& destinationPath, INotationWriter::UnitType, bool) {
+    ON_CALL(*m_exportScenario, exportScores(_, _, _, _, _, _))
+    .WillByDefault([this, otherProject](notation::INotationPtrList, const io::path_t& destinationPath, INotationWriter::UnitType, bool,
+                                        bool, bool) {
         ON_CALL(*m_projectSession, project()).WillByDefault(Return(otherProject));
 
         m_exportedMp3Paths.push_back(destinationPath.toQString());

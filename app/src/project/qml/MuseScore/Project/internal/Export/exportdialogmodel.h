@@ -152,7 +152,7 @@ public:
     void setUnitType(int unitType);
     void setUnitType(project::INotationWriter::UnitType unitType);
 
-    Q_INVOKABLE bool exportScores();
+    Q_INVOKABLE void exportScores();
 
     int pdfResolution() const;
     void setPdfResolution(const int& resolution);
@@ -255,6 +255,7 @@ public:
 
 signals:
     void selectionChanged();
+    void exportStarted();
 
     void selectedExportTypeChanged(QVariantMap newExportType);
     void selectedUnitTypeChanged(project::INotationWriter::UnitType newUnitType);
@@ -314,6 +315,13 @@ private:
 
     bool isIndexValid(int index) const;
 
+    //! NOTE FontDaw: for MIDI, the row after the main score is the main score's tempo map only (FD-194).
+    //! Rows and m_notations differ by that row
+    bool isMidiTempoMapRow(int row) const;
+    notation::INotationPtr notationAt(int row) const; // nullptr for the tempo map row
+    int rowOfNotation(int notationIndex) const;
+    void updateMidiTempoMapRow();
+
     bool isFormatSelected(const QString& formatSuffix) const;
 
     bool isMainNotation(notation::INotationPtr notation) const;
@@ -327,6 +335,7 @@ private:
 #endif
 
     QList<notation::INotationPtr> m_notations {};
+    bool m_hasMidiTempoMapRow = false; // FontDaw (FD-194)
     QItemSelectionModel* m_selectionModel = nullptr;
 
     ExportTypeList m_exportTypeList {};

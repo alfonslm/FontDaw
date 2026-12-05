@@ -27,10 +27,14 @@ import Muse.Ui
 //! FontDaw (FD-191): the meter is drawn on the fader's scale (-60..+12 dB, same curve), so a level
 //! at 0 dBFS sits level with the fader's 0 dB mark. Its colours are tied to dBFS, not to height:
 //! green, yellow from -18, orange from -6, red from 0 dBFS (the part above full scale).
+//! FontDaw (FD-236): a 1 px peak-hold line at the highest level reached, in the zone colour at that
+//! level; the clip light above the bar latches once the level has reached 0 dBFS. Both stay until
+//! the clip light is pressed (clipLightPressed), which resets them on every strip.
 Canvas {
     id: root
 
     property real currentVolumePressure: -60.0
+    property real peakHoldVolumePressure: -60.0
 
     property real minDisplayedVolumePressure: -60.0
     property real maxDisplayedVolumePressure: 12.0
@@ -42,7 +46,16 @@ Canvas {
 
     property bool showRuler: false
 
-    property bool isClipping: currentVolumePressure >= 0.0
+    //! FontDaw (FD-216): where the red zone starts, in dBFS. 0 dBFS (above full scale) by default; the
+    //! master's meter turns red from -1 dBFS
+    property real redFromVolumePressure: 0.0
+
+    property bool isClipping: currentVolumePressure >= 0.0 || peakHoldVolumePressure >= 0.0
+
+    //! FontDaw (FD-236): keyboard access to the clip light; set a panel to enable it
+    property alias navigation: navCtrl
+
+    signal clipLightPressed()
 
     width: root.showRuler ? prv.indicatorWidth + prv.rulerWidth : prv.indicatorWidth
     height: prv.indicatorHeight + (prv.capHeight * 2)
@@ -64,8 +77,8 @@ Canvas {
         readonly property var zones: [
             { from: -1000.0, to: -18.0, color: "#26E386" },
             { from: -18.0, to: -6.0, color: "#CBED41" },
-            { from: -6.0, to: 0.0, color: "#FC8226" },
-            { from: 0.0, to: 1000.0, color: "#FF1C1C" }
+            { from: -6.0, to: root.redFromVolumePressure, color: "#FC8226" },
+            { from: root.redFromVolumePressure, to: 1000.0, color: "#FF1C1C" }
         ]
 
         //! Ruler marks, at the fader's own label values
@@ -99,6 +112,15 @@ Canvas {
             return prv.capHeight + pos * prv.indicatorHeight
         }
 
+        function zoneColorOf(db) {
+            for (var i = 0; i < prv.zones.length; ++i) {
+                if (db >= prv.zones[i].from && db < prv.zones[i].to) {
+                    return prv.zones[i].color
+                }
+            }
+            return prv.zones[prv.zones.length - 1].color
+        }
+
         function textOf(db) {
             if (db === root.minDisplayedVolumePressure) {
                 return "-" + "∞" // minus infinity, as on the fader
@@ -121,6 +143,9 @@ Canvas {
 
         for (var j = 0; j < prv.labelledMarks.length; ++j) {
             var db = prv.labelledMarks[j]
+            if (db > root.maxDisplayedVolumePressure) {
+                continue // FontDaw (FD-216): a scale that ends at 0 dBFS (the master in Mastering)
+            }
             var vPos = prv.offsetOf(db)
 
             ctx.fillStyle = prv.longStrokeColor
@@ -164,7 +189,7 @@ Canvas {
         ctx.fillStyle = prv.overBackgroundColor
         ctx.fillRect(zeroOffset, 0, topOffset - zeroOffset, prv.indicatorWidth)
 
-        // Clip cap above the bar: lit while the level is at or above 0 dBFS
+        // Clip cap above the bar: lit once the level has reached 0 dBFS, until reset (FD-236)
         ctx.fillStyle = root.isClipping ? "#FF1C1C" : prv.capColor
         ctx.fillRect(topOffset, 0, prv.capHeight, prv.indicatorWidth)
 
@@ -183,6 +208,13 @@ Canvas {
             }
         }
 
+        // FontDaw (FD-236): the peak-hold line, its top edge at the highest level reached
+        if (root.peakHoldVolumePressure > root.minDisplayedVolumePressure) {
+            var peakOffset = Math.max(prv.capHeight + 1, prv.offsetOf(root.peakHoldVolumePressure))
+            ctx.fillStyle = prv.zoneColorOf(root.peakHoldVolumePressure)
+            ctx.fillRect(peakOffset - 1, 0, 1, prv.indicatorWidth)
+        }
+
         if (prv.rulerNeedsPaint) {
             drawRuler(ctx)
         }
@@ -192,9 +224,67 @@ Canvas {
         requestPaint()
     }
 
+    onPeakHoldVolumePressureChanged: {
+        requestPaint()
+    }
+
+    onMaxDisplayedVolumePressureChanged: {
+        prv.rulerNeedsPaint = true
+        requestPaint()
+    }
+
+    onRedFromVolumePressureChanged: {
+        requestPaint()
+    }
+
     onPositionOfChanged: {
         prv.rulerNeedsPaint = true
         requestPaint()
+    }
+
+    //! FontDaw (FD-236): the clip light is the press target for resetting the peaks; a little larger
+    //! than the 4 px cap, so it can be hit
+    MouseArea {
+        id: clipLightArea
+
+        x: -2
+        y: -4
+        width: prv.indicatorWidth + 4
+        height: prv.capHeight + 8
+
+        hoverEnabled: true
+
+        onClicked: root.clipLightPressed()
+
+        onContainsMouseChanged: {
+            if (containsMouse) {
+                ui.tooltip.show(clipLightArea, qsTrc("playback", "Reset peaks"),
+                                qsTrc("playback", "Clears the peak lines and clip lights of all channels"))
+            } else {
+                ui.tooltip.hide(clipLightArea)
+            }
+        }
+
+        NavigationFocusBorder {
+            navigationCtrl: navCtrl
+        }
+    }
+
+    NavigationControl {
+        id: navCtrl
+        name: "PeakResetButton"
+        enabled: root.visible && Boolean(navCtrl.panel)
+
+        accessible.role: MUAccessible.Button
+        accessible.name: qsTrc("playback", "Reset peaks")
+        accessible.description: qsTrc("playback", "Clears the peak lines and clip lights of all channels")
+        accessible.visualItem: clipLightArea
+        accessible.enabled: navCtrl.enabled
+
+        onTriggered: {
+            root.clipLightPressed()
+            navCtrl.notifyAboutControlWasTriggered()
+        }
     }
 
     Component.onCompleted: {

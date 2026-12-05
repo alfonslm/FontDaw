@@ -155,6 +155,14 @@ void ScoreHorizontalViewLayout::resetSystems(LayoutContext& ctx, bool layoutAll)
         System* system = ctx.mutDom().systems().front();
         system->clear();
         system->adjustStavesNumber(ctx.dom().nstaves());
+        // FontDaw (FD-258): the system is reused, so its staff skylines still hold the shapes of the last
+        // layout, among them items that this layout deletes and recreates (ledger lines). Items autoplaced
+        // before createSkylines rebuilds them (a fermata in computePreSpacingItems) would read freed memory.
+        // Empty them, as SystemLayout::collectSystem does for a reused system in page view; a full layout
+        // starts with a new system and empty skylines, so this is what it sees too.
+        for (SysStaff* staff : system->staves()) {
+            staff->skyline().clear();
+        }
     }
     ctx.mutState().setPage(page);
 }

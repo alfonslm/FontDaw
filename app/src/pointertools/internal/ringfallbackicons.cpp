@@ -32,7 +32,7 @@ struct FallbackIcon {
 };
 
 // The pointertools module does not depend on notationscene, so the commands are named by URI
-// (see notationcommands.h: OPEN_EDIT_STYLE_COMMAND, OPEN_PAGE_SETTINGS_COMMAND, LOAD_STYLE_COMMAND).
+// (see notationcommands.h: OpenEditStyleCommand, OpenPageSettingsCommand, LoadStyleCommand).
 // Cut, copy, paste and delete have icons upstream already.
 constexpr std::array<FallbackIcon, 3> TABLE { {
     { "command://notation/open-edit-style", IconCode::Code::BRUSH },

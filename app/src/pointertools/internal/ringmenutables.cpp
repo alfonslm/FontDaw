@@ -21,7 +21,7 @@
 
 #include "ringmenutables.h"
 
-#include "notationscene/notationcommands.h"
+#include "notation/notationcommands.h"
 
 using namespace muse::ui;
 using namespace mu::notation;
@@ -37,11 +37,11 @@ constexpr bool NO_NAME = false;
 const RingTable& mu::pointertools::oneNoteRingTable()
 {
     static const RingTable table {
-        { TOGGLE_SFORZATO_COMMAND, IconCode::Code::NONE, false, NO_NAME },  // accent
-        { TOGGLE_STACCATO_COMMAND, IconCode::Code::NONE, false, NO_NAME },
-        { TOGGLE_TENUTO_COMMAND, IconCode::Code::NONE, false, NO_NAME },
-        { TOGGLE_TIE_COMMAND, IconCode::Code::NONE, false, NO_NAME },
-        { ADD_SLUR_COMMAND, IconCode::Code::NONE, false, NO_NAME },  // slur to the next note
+        { ToggleSforzatoCommand::id, IconCode::Code::NONE, false, NO_NAME },  // accent
+        { ToggleStaccatoCommand::id, IconCode::Code::NONE, false, NO_NAME },
+        { ToggleTenutoCommand::id, IconCode::Code::NONE, false, NO_NAME },
+        { ToggleTieCommand::id, IconCode::Code::NONE, false, NO_NAME },
+        { AddSlurCommand::id, IconCode::Code::NONE, false, NO_NAME },  // slur to the next note
         { FlipCommand::id },
         { DeleteCommand::id },
     };
@@ -51,7 +51,7 @@ const RingTable& mu::pointertools::oneNoteRingTable()
 const RingTable& mu::pointertools::severalNotesRingTable()
 {
     static const RingTable table {
-        { ADD_SLUR_COMMAND, IconCode::Code::NONE, false, NO_NAME },
+        { AddSlurCommand::id, IconCode::Code::NONE, false, NO_NAME },
         // hairpin wedges (work order B8, #220), not the "cresc."/"dim." text icons
         { ADD_HAIRPIN_COMMAND, IconCode::Code::HAIRPIN, false, NO_NAME },
         { ADD_HAIRPIN_REVERSE_COMMAND, IconCode::Code::HAIRPIN, true /*iconMirrored*/, NO_NAME },
@@ -65,7 +65,7 @@ const RingTable& mu::pointertools::severalNotesRingTable()
 const RingTable& mu::pointertools::audioRingTable()
 {
     // Empty until Batch 2 S5 adds the clip commands: split, fade in, fade out, mute, duplicate,
-    // delete, gain. DELETE_COMMAND is not here: it acts on the score's selection, and everything
+    // delete, gain. DeleteCommand is not here: it acts on the score's selection, and everything
     // the score holds on an audio staff is hidden there (engraving isHiddenOnAudioStaff, #196),
     // so it would delete nothing the user can see. The ring is then "More…" alone, and the QML
     // opens today's menu directly instead of a one-segment ring.

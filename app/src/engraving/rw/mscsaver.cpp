@@ -21,6 +21,8 @@
  */
 #include "mscsaver.h"
 
+#include <algorithm>
+#include <chrono>
 #include <cmath>
 
 #include "global/io/buffer.h"
@@ -60,6 +62,15 @@ bool MscSaver::writeMscz(MasterScore* score, MscWriter& mscWriter, bool createTh
         return false;
     }
 
+    // FontDaw (FD-213): per-score serialisation times and sizes go to the log
+    using SaveClock = std::chrono::steady_clock;
+    auto elapsedMs = [](SaveClock::time_point since) {
+        return std::chrono::duration_cast<std::chrono::milliseconds>(SaveClock::now() - since).count();
+    };
+
+    const SaveClock::time_point masterStart = SaveClock::now();
+    size_t masterBytes = 0;
+
     // Write style of MasterScore
     {
         //! NOTE The style is writing to a separate file only for the master score.
@@ -68,6 +79,7 @@ bool MscSaver::writeMscz(MasterScore* score, MscWriter& mscWriter, bool createTh
         auto styleBuf = Buffer::opened(IODevice::WriteOnly, &styleData);
         score->style().write(&styleBuf);
         mscWriter.writeStyleFile(styleData);
+        masterBytes += styleData.size();
     }
 
     WriteInOutData masterWriteOutData(score);
@@ -84,7 +96,9 @@ bool MscSaver::writeMscz(MasterScore* score, MscWriter& mscWriter, bool createTh
         RWRegister::writer()->writeScore(score, &scoreBuf, &masterWriteOutData);
 
         mscWriter.writeScoreFile(scoreData);
+        masterBytes += scoreData.size();
     }
+    LOGI() << "save timing: master score " << elapsedMs(masterStart) << " ms, " << masterBytes << " bytes";
 
     // Write Excerpts
     {
@@ -95,6 +109,7 @@ bool MscSaver::writeMscz(MasterScore* score, MscWriter& mscWriter, bool createTh
                 String fileName;
                 ByteArray styleData;
                 ByteArray scoreData;
+                long long ms = 0; // FontDaw (FD-213): serialisation time, measured in the worker, logged by the caller
             };
 
             auto serializeExcerpt = [masterWriteOutData, score](Excerpt* excerpt, size_t excerptIndex) -> ExcerptData {
@@ -103,6 +118,7 @@ bool MscSaver::writeMscz(MasterScore* score, MscWriter& mscWriter, bool createTh
                     return ExcerptData();
                 }
 
+                const SaveClock::time_point start = SaveClock::now();
                 excerpt->updateFileName(excerptIndex);
 
                 ExcerptData data;
@@ -115,7 +131,13 @@ bool MscSaver::writeMscz(MasterScore* score, MscWriter& mscWriter, bool createTh
                 auto scoreBuf = Buffer::opened(IODevice::ReadWrite, &data.scoreData);
                 RWRegister::writer()->writeScore(partScore, &scoreBuf, &writeOutData);
 
+                data.ms = std::chrono::duration_cast<std::chrono::milliseconds>(SaveClock::now() - start).count();
                 return data;
+            };
+
+            auto logExcerpt = [](const ExcerptData& data) {
+                LOGI() << "save timing: part '" << data.fileName << "' " << data.ms << " ms, "
+                       << (data.styleData.size() + data.scoreData.size()) << " bytes";
             };
 
 #ifdef MUSE_THREADS_SUPPORT
@@ -137,6 +159,7 @@ bool MscSaver::writeMscz(MasterScore* score, MscWriter& mscWriter, bool createTh
                 ExcerptData data = future.get();
                 mscWriter.addExcerptStyleFile(data.fileName, data.styleData);
                 mscWriter.addExcerptFile(data.fileName, data.scoreData);
+                logExcerpt(data);
             }
 #else
             for (size_t excerptIndex = 0; excerptIndex < excerpts.size(); ++excerptIndex) {
@@ -145,6 +168,7 @@ bool MscSaver::writeMscz(MasterScore* score, MscWriter& mscWriter, bool createTh
                 ExcerptData data = serializeExcerpt(excerpt, excerptIndex);
                 mscWriter.addExcerptStyleFile(data.fileName, data.styleData);
                 mscWriter.addExcerptFile(data.fileName, data.scoreData);
+                logExcerpt(data);
             }
 #endif
         }
@@ -175,21 +199,25 @@ bool MscSaver::writeMscz(MasterScore* score, MscWriter& mscWriter, bool createTh
     // Write thumbnail
     {
         if (createThumbnail && !score->pages().empty()) {
+            const SaveClock::time_point thumbStart = SaveClock::now();
             auto pixmap = this->createThumbnail(score);
 
             ByteArray ba;
             auto b = Buffer::opened(IODevice::WriteOnly, &ba);
             imageProvider()->saveAsPng(pixmap, &b);
             mscWriter.writeThumbnailFile(ba);
+            LOGI() << "save timing: thumbnail " << elapsedMs(thumbStart) << " ms, " << ba.size() << " bytes";
         }
     }
 
     // Write automation
     {
         if (score->automationData()) {
+            const SaveClock::time_point automationStart = SaveClock::now();
             ByteArray data = AutomationRW::write(*score->automationData(), false /*writeGenerated*/);
             if (!data.empty()) {
                 mscWriter.writeAutomationJsonFile(data);
+                LOGI() << "save timing: automation " << elapsedMs(automationStart) << " ms, " << data.size() << " bytes";
             }
         }
     }
@@ -248,11 +276,23 @@ std::shared_ptr<muse::draw::Pixmap> MscSaver::createThumbnail(Score* score)
 {
     TRACEFUNC;
 
-    LayoutMode mode = score->layoutMode();
-    score->switchToPageMode();
+    // FontDaw (FD-213): the thumbnail is drawn from the layout the score has now. Switching to page
+    // view and back laid the whole score out twice outside any undo transaction, which deletes
+    // layout-created elements that other parts of the app may still point to. In other views the
+    // thumbnail shows the start of the score, cut to the size of a page.
+    if (score->pages().empty()) {
+        return nullptr;
+    }
 
     Page* page = score->pages().at(0);
+    const bool pageView = score->layoutMode() == LayoutMode::PAGE;
+
     RectF fr = page->pageBoundingRect();
+    if (!pageView) {
+        const double pageWidth = score->style().styleD(Sid::pageWidth) * DPI;
+        const double pageHeight = score->style().styleD(Sid::pageHeight) * DPI;
+        fr = RectF(0.0, 0.0, std::min(fr.width(), pageWidth), pageHeight);
+    }
     double mag = 512.0 / std::max(fr.width(), fr.height());
     int w = int(fr.width() * mag);
     int h = int(fr.height() * mag);
@@ -266,6 +306,9 @@ std::shared_ptr<muse::draw::Pixmap> MscSaver::createThumbnail(Score* score)
 
     p.setAntialiasing(true);
     p.scale(mag, mag);
+    if (!pageView) {
+        p.translate(-page->pos());
+    }
 
     rendering::IScoreRenderer::ScorePaintOptions opt;
     opt.isPrinting = true;
@@ -273,13 +316,12 @@ std::shared_ptr<muse::draw::Pixmap> MscSaver::createThumbnail(Score* score)
     opt.printPageBackground = false;
     opt.fromPage = 0;
     opt.toPage = 0;
+    if (!pageView) {
+        opt.frameRect = fr.translated(page->pos());
+    }
     scoreRenderer()->paintScore(&p, score, opt);
 
     p.endDraw();
 
-    if (score->layoutMode() != mode) {
-        score->setLayoutMode(mode);
-        score->doLayout();
-    }
     return pixmap;
 }

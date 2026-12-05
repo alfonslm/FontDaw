@@ -58,6 +58,10 @@ public:
     //! NOTE See idleUntilFirstNote()
     virtual void setIdleUntilFirstNote(bool enabled) = 0;
 
+    //! NOTE FontDaw: ask before keeping an export whose mix goes above full scale (see ExportProjectScenario)
+    virtual bool warnWhenClipping() const = 0;
+    virtual void setWarnWhenClipping(bool enabled) = 0;
+
     virtual muse::audio::AudioSampleFormat exportWavSampleFormat() const = 0;
     virtual void setExportWavSampleFormat(muse::audio::AudioSampleFormat format) = 0;
 

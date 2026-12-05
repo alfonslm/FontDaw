@@ -23,6 +23,9 @@
 
 #include "../iaudiostaffpainter.h"
 
+#include <algorithm>
+#include <cmath>
+
 #include <QScreen>
 
 #include "engraving/dom/page.h"
@@ -31,6 +34,8 @@
 #include "notation.h"
 #include "notationinteraction.h"
 #include "fontdawhoverglow.h"
+#include "fontdawviewsurface.h"
+#include "../fontdawdraftsheets.h"
 
 #include "log.h"
 
@@ -39,10 +44,22 @@ using namespace mu::notation;
 using namespace mu::engraving;
 using namespace muse::draw;
 
+// FontDaw (FD-174): the open notations, to drop the inverted images when the last one closes
+static int s_fontdawPaintings = 0;
+
 NotationPainting::NotationPainting(Notation* notation)
     : muse::Contextable(notation->iocContext())
     , m_notation(notation)
 {
+    ++s_fontdawPaintings; // FontDaw (FD-174)
+}
+
+NotationPainting::~NotationPainting()
+{
+    // FontDaw (FD-174)
+    if (--s_fontdawPaintings == 0) {
+        fontdaw::InvertedImages::instance().releaseAll();
+    }
 }
 
 mu::engraving::Score* NotationPainting::score() const
@@ -56,12 +73,20 @@ void NotationPainting::setViewMode(const ViewMode& viewMode)
         return;
     }
 
-    if (score()->layoutMode() == viewMode) {
+    // FontDaw (FD-174): the Draft view (FLOAT) lays out as PAGE; switching between the two only
+    // repaints, without a relayout
+    const engraving::LayoutMode layoutMode = fontdaw::layoutModeForView(viewMode);
+    const bool draftView = viewMode == ViewMode::FLOAT;
+    if (score()->layoutMode() == layoutMode && m_draftView == draftView) {
         return;
     }
 
-    score()->setLayoutMode(viewMode);
-    score()->doLayout();
+    m_draftView = draftView;
+    invalidateDraftSheets(); // FontDaw (FD-233)
+    if (score()->layoutMode() != layoutMode) {
+        score()->setLayoutMode(layoutMode);
+        score()->doLayout();
+    }
 
     m_viewModeChanged.notify();
     m_notation->notifyAboutNotationChanged();
@@ -73,7 +98,7 @@ ViewMode NotationPainting::viewMode() const
         return ViewMode::PAGE;
     }
 
-    return score()->layoutMode();
+    return fontdaw::viewModeFor(score()->layoutMode(), m_draftView); // FontDaw (FD-174)
 }
 
 muse::async::Notification NotationPainting::viewModeChanged() const
@@ -130,6 +155,20 @@ void NotationPainting::doPaint(Painter* painter, const Options& opt, bool isOutp
     const RectF glowFrame = myopt.frameRect; // canvas coordinates; invalid = no bound
     NotationInteraction* glowInteraction = drawGlow
                                            ? static_cast<NotationInteraction*>(m_notation->interaction().get()) : nullptr;
+    // FontDaw (FD-174): the lightness inversion, on screen only
+    if (!isOutput && !myopt.isPrinting && myopt.invertColors) {
+        setInversionHooks(myopt);
+    }
+    // FontDaw (FD-233): the Draft view's sheets, all before any page, so an extended sheet never
+    // covers the content of the page beside it
+    if (!isOutput && !myopt.isPrinting && viewMode() == ViewMode::FLOAT) {
+        paintDraftSheets(painter, myopt.frameRect);
+        // and the content beyond a page is drawn on its grown sheet, not clipped at the page's edge;
+        // myopt and the lambda end with this paint
+        myopt.pageDrawArea = [this](const Page* page) {
+            return draftSheet(page);
+        };
+    }
     myopt.onPaintPageSheet = [this, printPageBackground, glowInteraction, glowFrame](Painter* painter, const Page* page,
                                                                                      const RectF& pageRect) {
         paintPageSheet(painter, page, pageRect, printPageBackground);
@@ -161,6 +200,8 @@ void NotationPainting::doPaint(Painter* painter, const Options& opt, bool isOutp
         rendering::PaintOptions eopt;
         eopt.isPrinting = myopt.isPrinting;
         eopt.invertColors = myopt.invertColors;
+        eopt.invertUserColor = myopt.invertUserColor; // FontDaw (FD-174)
+        eopt.drawInvertedImage = myopt.drawInvertedImage;
 
         static_cast<NotationInteraction*>(m_notation->interaction().get())->paint(painter, eopt);
     }
@@ -178,8 +219,27 @@ void NotationPainting::paintPageSheet(Painter* painter, const Page* page, const 
         return;
     }
 
+    // FontDaw (FD-174, FD-233): Page view is always paper. In the Draft view the sheets were drawn
+    // before the pages (paintDraftSheets); here only the margin line and the page number, at the
+    // printed page's edge, and no page border.
+    const ViewMode mode = viewMode();
+    if (mode == ViewMode::FLOAT) {
+        const Color surface = configuration()->foregroundColor();
+        const Color notationColor = engravingConfiguration()->displayedDefaultColor(configuration()->shouldInvertScore());
+        fontdaw::paintPageEnds(painter, pageRect, page->getDisplayPageNumber(),
+                               fontdaw::pageEndColor(surface, notationColor), fontdaw::DRAFT_SHEET_INSET_PX);
+        if (score()->showPageborders()) {
+            const double strokeWidth = 0.07 * DPMM;
+            const RectF pageContentRect = page->ldata()->bbox().adjusted(page->lm(), page->tm(), -page->rm(), -page->bm());
+            painter->setBrush(BrushStyle::NoBrush);
+            painter->setPen(Pen(engravingConfiguration()->scoreGreyColor(), strokeWidth));
+            painter->drawRect(pageContentRect);
+        }
+        return;
+    }
+
     if (configuration()->foregroundUseColor()) {
-        painter->fillRect(pageRect, configuration()->foregroundColor());
+        painter->fillRect(pageRect, mode == ViewMode::PAGE ? configuration()->paperColor() : configuration()->foregroundColor());
     } else {
         const QPixmap& wallpaper = configuration()->foregroundWallpaper();
         if (!wallpaper.isNull()) {
@@ -223,7 +283,7 @@ void NotationPainting::paintView(Painter* painter, const RectF& frameRect, bool 
     opt.frameRect = frameRect;
     opt.deviceDpi = uiConfiguration()->logicalDpi();
     opt.isPrinting = isPrinting;
-    opt.invertColors = configuration()->shouldInvertScore();
+    opt.invertColors = fontdaw::viewInvertsScore(viewMode(), configuration()->shouldInvertScore()); // FontDaw (FD-174)
 
     if (isAutomation) {
         opt.overrideItemColor = [](const EngravingItem* item, Color defaultColor) {
@@ -266,4 +326,109 @@ void NotationPainting::paintPng(Painter* painter, const Options& opt)
     myopt.isMultiPage = false;
     myopt.isPrinting = true;
     doPaint(painter, myopt, true);
+}
+
+// FontDaw (FD-174): the lightness inversion for user colours, frame and background colours of text,
+// and images, anchored to the inverted notation and page colours of the configuration
+void NotationPainting::setInversionHooks(Options& opt)
+{
+    const Color invertedDefault = engravingConfiguration()->displayedDefaultColor(true);
+    const Color invertedPage = Color::fromQColor(configuration()->foregroundColor());
+    m_inversion.setAnchors(invertedDefault, invertedPage);
+
+    fontdaw::LightnessInversion* inversion = &m_inversion;
+    opt.invertUserColor = [inversion](const Color& color) {
+        return inversion->map(color);
+    };
+    opt.drawInvertedImage = [invertedDefault, invertedPage](const engraving::Image* image, Painter* painter) {
+        return fontdaw::InvertedImages::instance().draw(image, painter, invertedDefault, invertedPage);
+    };
+}
+
+// FontDaw (FD-233): each page as a sheet in the theme's page colour (or the page wallpaper), grown
+// to cover content beyond the printed page, inset so the canvas shows between sheets
+void NotationPainting::paintDraftSheets(Painter* painter, const RectF& frameRect) const
+{
+    const double scale = std::abs(painter->worldTransform().m11());
+    const double inset = scale > 0.0 ? fontdaw::DRAFT_SHEET_INSET_PX / scale : 0.0;
+    const bool useColor = configuration()->foregroundUseColor() || configuration()->foregroundWallpaper().isNull();
+    const Color surface = configuration()->foregroundColor();
+
+    const std::vector<RectF>& sheets = draftSheets();
+    const std::vector<Page*>& pages = score()->pages();
+    for (size_t i = 0; i < pages.size() && i < sheets.size(); ++i) {
+        const Page* page = pages[i];
+        const RectF sheet = sheets[i].translated(page->pos()).adjusted(inset, inset, -inset, -inset);
+        if (frameRect.isValid() && !frameRect.intersects(sheet)) {
+            continue;
+        }
+        if (useColor) {
+            painter->fillRect(sheet, surface);
+        } else {
+            painter->drawTiledPixmap(sheet, configuration()->foregroundWallpaper());
+        }
+    }
+}
+
+// FontDaw (FD-233): the Draft view's sheets, kept until the next layout
+const std::vector<RectF>& NotationPainting::draftSheets() const
+{
+    const std::vector<Page*>& pages = score()->pages();
+
+    // drop them after an edit or a layout of this notation
+    if (m_draftSheetsSubscribedScore != score()) {
+        NotationPainting* self = const_cast<NotationPainting*>(this);
+        score()->changesChannel().onReceive(self, [self](const engraving::ScoreChanges&) {
+            self->invalidateDraftSheets();
+        });
+        m_notation->notationChanged().onReceive(self, [self](const RectF&) {
+            self->invalidateDraftSheets();
+        });
+        m_draftSheetsSubscribedScore = score();
+    }
+
+    // and in any case when the pages are not the ones they were made for
+    const bool samePages = m_draftSheetPages.size() == pages.size()
+                           && std::equal(pages.begin(), pages.end(), m_draftSheetPages.begin());
+    if (!m_draftSheetsValid || !samePages) {
+        m_draftSheetPages.assign(pages.begin(), pages.end());
+        m_draftSheets.clear();
+        m_draftSheets.reserve(pages.size());
+        for (const Page* page : pages) {
+            m_draftSheets.push_back(fontdaw::draftSheetRect(page));
+        }
+        m_draftSheetsValid = true;
+        ++m_draftSheetComputations;
+    }
+    return m_draftSheets;
+}
+
+RectF NotationPainting::draftSheet(const Page* page) const
+{
+    const std::vector<RectF>& sheets = draftSheets();
+    const size_t index = page->pageNumber();
+    if (index < sheets.size() && index < m_draftSheetPages.size() && m_draftSheetPages[index] == page) {
+        return sheets[index];
+    }
+    return page->ldata()->bbox();
+}
+
+void NotationPainting::invalidateDraftSheets() const
+{
+    m_draftSheetsValid = false;
+}
+
+RectF NotationPainting::draftContentRect() const
+{
+    if (!score()) {
+        return RectF();
+    }
+
+    RectF result;
+    const std::vector<RectF>& sheets = draftSheets();
+    const std::vector<Page*>& pages = score()->pages();
+    for (size_t i = 0; i < pages.size() && i < sheets.size(); ++i) {
+        result.unite(sheets[i].translated(pages[i]->pos()));
+    }
+    return result;
 }

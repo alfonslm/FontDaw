@@ -43,6 +43,7 @@ struct AudioOutputParams {
     bool solo = false;
     bool muted = false;
     bool forceMute = false;
+    bool mastering = false; //! FontDaw (FD-216): master only, see ControlParams::clipAtFullScale
 
     bool operator ==(const AudioOutputParams& other) const
     {
@@ -52,7 +53,8 @@ struct AudioOutputParams {
                && auxSends == other.auxSends
                && solo == other.solo
                && muted == other.muted
-               && forceMute == other.forceMute;
+               && forceMute == other.forceMute
+               && mastering == other.mastering;
     }
 
     muse::audio::ControlParams control() const
@@ -61,6 +63,7 @@ struct AudioOutputParams {
         control.volume = volume;
         control.balance = balance;
         control.muted = muted;
+        control.clipAtFullScale = mastering;
         return control;
     }
 
@@ -73,6 +76,7 @@ struct AudioOutputParams {
             balance = std::get<muse::audio::balance_t>(control.balance.value());
         }
         muted = control.muted;
+        mastering = control.clipAtFullScale;
     }
 };
 

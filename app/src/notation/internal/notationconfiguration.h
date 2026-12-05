@@ -63,6 +63,7 @@ public:
 
     muse::async::Notification backgroundChanged() const override;
 
+    QColor paperColor() const override; // FontDaw (FD-174)
     QColor foregroundColor() const override;
     void setForegroundColor(const QColor& color) override;
 
@@ -252,6 +253,7 @@ public:
     muse::async::Channel<std::string> styleFileImportPathChanged() const override;
 
 private:
+    void releaseInvertedImagesIfNotInverted() const; // FontDaw (FD-174)
     muse::async::Notification m_notationColorChanged;
     muse::async::Notification m_backgroundChanged;
     muse::async::Notification m_foregroundChanged;

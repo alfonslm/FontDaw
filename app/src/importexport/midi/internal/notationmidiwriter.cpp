@@ -29,6 +29,8 @@
 #include "notation/inotation.h"
 #include "notation/inotationelements.h" // IWYU pragma: keep
 
+#include "global/containers.h"
+
 #include "midiexport/exportmidi.h"
 
 #include "log.h"
@@ -51,7 +53,7 @@ bool NotationMidiWriter::supportsUnitType(UnitType unitType) const
     return std::find(unitTypes.cbegin(), unitTypes.cend(), unitType) != unitTypes.cend();
 }
 
-Ret NotationMidiWriter::write(INotationPtr notation, io::IODevice& destinationDevice, const Options&)
+Ret NotationMidiWriter::write(INotationPtr notation, io::IODevice& destinationDevice, const Options& options)
 {
     IF_ASSERT_FAILED(notation) {
         return make_ret(Ret::Code::UnknownError);
@@ -64,6 +66,9 @@ Ret NotationMidiWriter::write(INotationPtr notation, io::IODevice& destinationDe
     }
 
     ExportMidi exportMidi(score);
+
+    // FontDaw: the tempo map only, for lining up another program with the score (FD-194)
+    exportMidi.setTempoMapOnly(muse::value(options, OptionKey::MIDI_TEMPO_MAP_ONLY, Val(false)).toBool());
 
     bool isPlayRepeatsEnabled = midiImportExportConfiguration()->isExpandRepeats();
     bool isMidiExportRpns = midiImportExportConfiguration()->isMidiExportRpns();

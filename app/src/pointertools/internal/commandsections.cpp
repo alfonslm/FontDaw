@@ -42,10 +42,11 @@ struct SubstringRule {
 // Commands that a substring rule would put elsewhere, or not at all. Checked first.
 constexpr ExactEntry EXACT_TABLE[] = {
     // Articulations (the palette's articulations, and the string and wind techniques)
-    { "notation/toggle-staccato", Section::Articulations },
-    { "notation/toggle-tenuto", Section::Articulations },
-    { "notation/toggle-marcato", Section::Articulations },
-    { "notation/toggle-sforzato", Section::Articulations },
+    { "notation/toggle-articulation", Section::Articulations },
+    { "notation/toggle-articulation/staccato", Section::Articulations },
+    { "notation/toggle-articulation/tenuto", Section::Articulations },
+    { "notation/toggle-articulation/marcato", Section::Articulations },
+    { "notation/toggle-articulation/sforzato", Section::Articulations },
     { "notation/toggle-laissez-vibrer", Section::Articulations },
     { "notation/add-up-bow", Section::Articulations },
     { "notation/add-down-bow", Section::Articulations },
@@ -96,8 +97,9 @@ constexpr ExactEntry EXACT_TABLE[] = {
 // "add-slur" is Lines and not Notes, "select-…" and "goto-…" come before "note-", frames come
 // before text ("add-frame-text").
 constexpr SubstringRule RULES[] = {
-    // Things shown or hidden (before the others: "show-frames", "toggle-visible")
+    // Things shown or hidden (before the others: "show/frames", "toggle-visible")
     { "show-", Section::View },
+    { "show/", Section::View },
     { "visible", Section::View },
     { "hide-empty", Section::View },
 

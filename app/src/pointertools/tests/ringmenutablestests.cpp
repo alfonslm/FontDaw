@@ -24,8 +24,8 @@
 #include <set>
 #include <utility>
 
-#include "notationscene/internal/notationcommandsregister.h"
-#include "notationscene/notationcommands.h"
+#include "notation/internal/notationcommandsregister.h"
+#include "notation/notationcommands.h"
 
 #include "internal/ringmenutables.h"
 
@@ -116,8 +116,8 @@ TEST(PointerTools_RingMenuTablesTests, TheThreeCommandsWithoutAnIconHaveAnOverri
 TEST(PointerTools_RingMenuTablesTests, OnlyTheEngravingSymbolsHaveNoName)
 {
     const std::set<Command> engraving {
-        TOGGLE_SFORZATO_COMMAND, TOGGLE_STACCATO_COMMAND, TOGGLE_TENUTO_COMMAND, TOGGLE_TIE_COMMAND,
-        ADD_SLUR_COMMAND, ADD_HAIRPIN_COMMAND, ADD_HAIRPIN_REVERSE_COMMAND, AddTripletCommand::id
+        ToggleSforzatoCommand::id, ToggleStaccatoCommand::id, ToggleTenutoCommand::id, ToggleTieCommand::id,
+        AddSlurCommand::id, ADD_HAIRPIN_COMMAND, ADD_HAIRPIN_REVERSE_COMMAND, AddTripletCommand::id
     };
 
     int withoutName = 0;

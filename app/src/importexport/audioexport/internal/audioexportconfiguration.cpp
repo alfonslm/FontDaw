@@ -36,6 +36,7 @@ static const Settings::Key EXPORT_WAV_SAMPLE_FORMAT_KEY("iex_audioexport", "expo
 static const Settings::Key EXPORT_FLAC_SAMPLE_FORMAT_KEY("iex_audioexport", "export/audio/flacSampleFormat");
 static const Settings::Key EXPORT_MULTI_STEM_RENDER_KEY("iex_audioexport", "export/audio/multiStemRender");
 static const Settings::Key EXPORT_IDLE_UNTIL_FIRST_NOTE_KEY("iex_audioexport", "export/audio/idleUntilFirstNote");
+static const Settings::Key EXPORT_WARN_WHEN_CLIPPING_KEY("iex_audioexport", "export/audio/warnWhenClipping");
 
 void AudioExportConfiguration::init()
 {
@@ -45,6 +46,7 @@ void AudioExportConfiguration::init()
     settings()->setDefaultValue(EXPORT_FLAC_SAMPLE_FORMAT_KEY, Val(static_cast<int>(AudioSampleFormat::Int16)));
     settings()->setDefaultValue(EXPORT_MULTI_STEM_RENDER_KEY, Val(true));
     settings()->setDefaultValue(EXPORT_IDLE_UNTIL_FIRST_NOTE_KEY, Val(true));
+    settings()->setDefaultValue(EXPORT_WARN_WHEN_CLIPPING_KEY, Val(true));
 }
 
 int AudioExportConfiguration::exportMp3Bitrate() const
@@ -109,6 +111,16 @@ void AudioExportConfiguration::setIdleUntilFirstNote(bool enabled)
     settings()->setSharedValue(EXPORT_IDLE_UNTIL_FIRST_NOTE_KEY, Val(enabled));
 }
 
+bool AudioExportConfiguration::warnWhenClipping() const
+{
+    return settings()->value(EXPORT_WARN_WHEN_CLIPPING_KEY).toBool();
+}
+
+void AudioExportConfiguration::setWarnWhenClipping(bool enabled)
+{
+    settings()->setSharedValue(EXPORT_WARN_WHEN_CLIPPING_KEY, Val(enabled));
+}
+
 AudioSampleFormat AudioExportConfiguration::exportWavSampleFormat() const
 {
     return static_cast<AudioSampleFormat>(settings()->value(EXPORT_WAV_SAMPLE_FORMAT_KEY).toInt());
@@ -134,6 +146,7 @@ const std::vector<AudioSampleFormat>& AudioExportConfiguration::availableWavSamp
     static const std::vector<AudioSampleFormat> formats {
         AudioSampleFormat::Int16,
         AudioSampleFormat::Int24,
+        AudioSampleFormat::Int32, //! FontDaw
         AudioSampleFormat::Float32,
     };
     return formats;
@@ -155,6 +168,8 @@ QString AudioExportConfiguration::sampleFormatToString(AudioSampleFormat format)
         return muse::qtrc("project/export", "16-bit integer");
     case AudioSampleFormat::Int24:
         return muse::qtrc("project/export", "24-bit integer");
+    case AudioSampleFormat::Int32:
+        return muse::qtrc("project/export", "32-bit integer");
     case AudioSampleFormat::Float32:
         return muse::qtrc("project/export", "32-bit float");
     default:

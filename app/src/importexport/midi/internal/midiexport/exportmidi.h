@@ -43,6 +43,11 @@ class ExportMidi
 {
 public:
     ExportMidi(engraving::Score* s) { m_score = s; }
+
+    // FontDaw: write only the conductor track (tempo, time and key signatures, rehearsal marks as markers),
+    // no note tracks and no controller data: for lining up another program with the score (FD-194)
+    void setTempoMapOnly(bool tempoMapOnly) { m_tempoMapOnly = tempoMapOnly; }
+
     bool write(const QString& name, bool midiExpandRepeats, bool exportRPNs);
     bool write(QIODevice* device, bool midiExpandRepeats, bool exportRPNs);
     bool write(const QString& name, bool midiExpandRepeats, bool exportRPNs, const engraving::SynthesizerState& synthState);
@@ -54,6 +59,7 @@ private:
     QFile m_file;
     MidiFile m_midiFile;
     engraving::Score* m_score = nullptr;
+    bool m_tempoMapOnly = false; // FontDaw (FD-194)
 };
 }
 #endif // EXPORTMIDI_H

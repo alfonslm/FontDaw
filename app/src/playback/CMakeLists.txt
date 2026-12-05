@@ -24,6 +24,7 @@ target_sources(playback PRIVATE
     playbackmodule.cpp
     playbackmodule.h
     iplaybackcontroller.h
+    imixerpeakholds.h
     iplaybackconfiguration.h
     isoundprofilesrepository.h
     playbacktypes.h
@@ -35,6 +36,8 @@ target_sources(playback PRIVATE
     internal/faderscale.h
     internal/mixerstriporder.cpp
     internal/mixerstriporder.h
+    internal/mixerpeakholds.cpp
+    internal/mixerpeakholds.h
     internal/playbackcontroller.cpp
     internal/playbackcontroller.h
     internal/onlinesoundscontroller.cpp

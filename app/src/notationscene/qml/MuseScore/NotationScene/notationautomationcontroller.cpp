@@ -51,6 +51,8 @@
 #include "global/containers.h"
 #include "global/realfn.h"
 
+#include "notation/fontdawviewmodes.h" // FontDaw (FD-174)
+
 using namespace mu::notation;
 using namespace mu::engraving;
 using namespace muse::uicomponents;
@@ -773,7 +775,9 @@ void NotationAutomationController::applyPolylineColors(PolylinePlot* polyline, c
     const QColor lineColor = inversionRelativeColor(muse::ui::FONT_PRIMARY_COLOR);
     polyline->setLineColor(lineColor);
 
-    const QColor foregroundColor = notationConfiguration()->foregroundColor();
+    // FontDaw (FD-174): Page view is always paper
+    const bool pageView = currentNotation() && currentNotation()->viewMode() == ViewMode::PAGE;
+    const QColor foregroundColor = pageView ? notationConfiguration()->paperColor() : notationConfiguration()->foregroundColor();
 
     PolylinePointStyle* standard = polyline->standardPointStyle();
     standard->setCenterColor(foregroundColor);
@@ -892,7 +896,9 @@ QColor NotationAutomationController::inversionRelativeColor(const muse::ui::Them
     const muse::ui::ThemeCode lightTheme = isHighContrast ? muse::ui::HIGH_CONTRAST_WHITE_THEME_CODE : muse::ui::LIGHT_THEME_CODE;
     const muse::ui::ThemeCode darkTheme = isHighContrast ? muse::ui::HIGH_CONTRAST_BLACK_THEME_CODE : muse::ui::DARK_THEME_CODE;
 
-    const bool inverted = notationConfiguration()->shouldInvertScore();
+    // FontDaw (FD-174): follow the view; Page view never inverts
+    const bool inverted = mu::notation::fontdaw::viewInvertsScore(currentNotation() ? currentNotation()->viewMode() : ViewMode::PAGE,
+                                                                  notationConfiguration()->shouldInvertScore());
 
     const muse::ui::ThemeList& themes = uiConfiguration()->themes();
     for (const muse::ui::ThemeInfo& theme : themes) {
@@ -1051,19 +1057,20 @@ void NotationAutomationController::processPendingChanges()
 
     const bool automationVisible = automation() && automation()->isAutomationModeEnabled();
 
-    if (scoreState.structural) {
-        if (!automationVisible) {
-            // Nothing visible right now; defer the rebuild until automation mode is enabled again
+    if (!automationVisible) {
+        if (scoreState.hasChanges) {
+            // The layout may have deleted the systems our keys point to, so drop the polylines
+            // and defer the rebuild until automation mode is enabled again
+            deleteAllPolylines();
             m_pendingChanges.isFullReset = true;
-            return;
         }
-        rebuildAllPolylines();
-        m_pendingChanges.clear();
+        // Otherwise m_pendingChanges keeps accumulating for next time
         return;
     }
 
-    if (!automationVisible) {
-        // Nothing visible right now; m_pendingChanges keeps accumulating for next time
+    if (scoreState.structural) {
+        rebuildAllPolylines();
+        m_pendingChanges.clear();
         return;
     }
 
@@ -1102,15 +1109,20 @@ void NotationAutomationController::processPendingChanges()
     updatePolylinesGeometry();
 }
 
-void NotationAutomationController::rebuildAllPolylines()
+void NotationAutomationController::deleteAllPolylines()
 {
     m_currentlyEditedPolyline = nullptr;
 
-    // TODO: More efficient if we don't clear/recreate the polylines every time...
     for (const auto& [key, data] : m_polylinesDataMap) {
         delete data.polyline;
     }
     m_polylinesDataMap.clear();
+}
+
+void NotationAutomationController::rebuildAllPolylines()
+{
+    // TODO: More efficient if we don't clear/recreate the polylines every time...
+    deleteAllPolylines();
 
     if (!score()) {
         // Happens on close...
@@ -1520,13 +1532,19 @@ AutomationCurveKey NotationAutomationController::currentCurveKey(const Staff* st
 
 INotationAutomationPtr NotationAutomationController::automation() const
 {
+    //! FontDaw (FD-226): null once the window's context is destroyed; the view that owns this
+    //! controller can be deleted after that and still pass its matrix here from its destructor
+    if (!projectSession()) {
+        return nullptr;
+    }
+
     const IMasterNotationPtr masterNotation = projectSession()->masterNotation();
     return masterNotation ? masterNotation->automation() : nullptr;
 }
 
 INotationPtr NotationAutomationController::currentNotation() const
 {
-    return projectSession()->currentNotation();
+    return projectSession() ? projectSession()->currentNotation() : nullptr; // FontDaw (FD-226)
 }
 
 mu::engraving::AutomationDataConstPtr NotationAutomationController::automationData() const

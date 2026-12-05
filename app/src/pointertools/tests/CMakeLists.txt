@@ -27,7 +27,7 @@ set(MODULE_TEST_SRC
     ${PROJECT_SOURCE_DIR}/src/engraving/tests/utils/scorerw.h
     # the real notation commands, for the icon check (notationscene itself is not linked: its
     # unity objects need the whole module)
-    ${PROJECT_SOURCE_DIR}/src/notationscene/internal/notationcommandsregister.cpp
+    ${PROJECT_SOURCE_DIR}/src/notation/internal/notationcommandsregister.cpp
     ${CMAKE_CURRENT_LIST_DIR}/environment.cpp
     ${CMAKE_CURRENT_LIST_DIR}/commandindextests.cpp
     ${CMAKE_CURRENT_LIST_DIR}/commandsearchtests.cpp

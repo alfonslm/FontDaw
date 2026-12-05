@@ -420,6 +420,7 @@ ControlParams PlaybackController::currentMasterControlParams() const
     }
 
     ControlParams control = audioSettings()->masterAudioOutputParams().control();
+    control.muted = false; //! FontDaw (FD-216): the master has no mute
     applyEnvelopes(m_masterAutomationEnvelopes, control);
     return control;
 }
@@ -1261,7 +1262,7 @@ void PlaybackController::doAddTrack(const InstrumentTrackId& instrumentTrackId, 
 
         for (aux_channel_idx_t idx = 0; idx < AUX_CHANNEL_NUM; ++idx) {
             gain_t signalAmount = configuration()->defaultAuxSendValue(idx, sourceType, instrumentSoundId);
-            originParams.auxSends.emplace_back(AuxSendParams { signalAmount, true });
+            originParams.auxSends.emplace_back(AuxSendParams { signalAmount, signalAmount > 0.f }); // FontDaw: a 0 default is switched off
         }
     }
 
@@ -1339,8 +1340,10 @@ void PlaybackController::doAddTrack(const InstrumentTrackId& instrumentTrackId, 
             }
         }
     })
-    .onReject(this, [instrumentTrackId, onFinished](int code, const std::string& msg) {
+    .onReject(this, [this, instrumentTrackId, onFinished](int code, const std::string& msg) {
         LOGE() << "can't add a new track, code: [" << code << "] " << msg;
+
+        m_tracksOfInitialLoad.erase(instrumentTrackId); // FontDaw (FD-175): never answered with params
 
         onFinished();
     });

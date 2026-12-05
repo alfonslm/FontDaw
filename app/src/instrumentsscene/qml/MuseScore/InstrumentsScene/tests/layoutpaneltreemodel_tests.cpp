@@ -25,6 +25,8 @@
 
 #include "async/changednotify.h"
 #include "async/notifylist.h"
+#include "async/processevents.h"
+#include "async/promise.h"
 
 #include "engraving/compat/scoreaccess.h"
 #include "engraving/dom/excerpt.h"
@@ -38,6 +40,7 @@
 
 #include "instrumentsscene/instrumentscommands.h"
 #include "instrumentsscene/qml/MuseScore/InstrumentsScene/internal/layoutpaneltreemodel.h"
+#include "instrumentsscene/qml/MuseScore/InstrumentsScene/internal/parttreeitem.h"
 #include "instrumentsscene/qml/MuseScore/InstrumentsScene/internal/systemobjectslayertreeitem.h"
 
 #include "interactive/tests/mocks/interactivemock.h"
@@ -162,6 +165,11 @@ protected:
         return part;
     }
 
+    void addToSharedPart(const Part* sharedPart, const Part* part)
+    {
+        toSharedPart(m_score->partById(sharedPart->id()))->addOriginPart(m_score->partById(part->id()));
+    }
+
     void addSystemObjects(Staff* staff, bool belowBottomStaff = false)
     {
         m_score->addSystemObjectStaff(staff);
@@ -248,6 +256,13 @@ protected:
     bool moveRootRows(int sourceRow, int count, int destinationRow)
     {
         return m_model->moveRows(QModelIndex(), sourceRow, count, QModelIndex(), destinationRow);
+    }
+
+    static async::Promise<IInteractive::Result> dialogResult(IInteractive::Button button)
+    {
+        return async::make_promise<IInteractive::Result>([button](auto resolve) {
+            return resolve(IInteractive::Result(static_cast<int>(button)));
+        });
     }
 
     template<typename Signal>
@@ -416,6 +431,55 @@ TEST_F(InstrumentsScene_LayoutPanelTreeModelTests, Load_SharedPart)
     EXPECT_EQ(item(2)->type(), ItemType::SHARED_PART);
     EXPECT_EQ(item(2)->id(), s->id());
     EXPECT_TRUE(item(2)->isEmpty());
+}
+
+TEST_F(InstrumentsScene_LayoutPanelTreeModelTests, Load_GroupedInstrumentWithoutAddStaffRow)
+{
+    // [GIVEN] A, and B in a shared-staves group
+    addPart(u"A");
+    const Part* s = addSharedPart(u"S");
+    const Part* b = addPart(u"B");
+    addToSharedPart(s, b);
+
+    // [WHEN] The panel is loaded
+    createModel();
+
+    // [THEN] A has the "add staff" row, B only its staff
+    ASSERT_EQ(rowCount(), 4);
+    EXPECT_EQ(item(2)->type(), ItemType::SHARED_PART);
+    EXPECT_EQ(item(3)->id(), b->id());
+    EXPECT_EQ(childTypes(1), (ItemTypes { ItemType::STAFF, ItemType::CONTROL_ADD_STAFF }));
+    EXPECT_EQ(childTypes(3), (ItemTypes { ItemType::STAFF }));
+
+    // [THEN] B's staff is the last child
+    EXPECT_TRUE(childItem(3, 0)->isLastChild());
+}
+
+TEST_F(InstrumentsScene_LayoutPanelTreeModelTests, Load_MarkingsInsideSharedGroup)
+{
+    // [GIVEN] A, and B and C in a shared-staves group, system markings above C
+    addPart(u"A");
+    const Part* s = addSharedPart(u"S");
+    const Part* b = addPart(u"B");
+    const Part* c = addPart(u"C");
+    addToSharedPart(s, b);
+    addToSharedPart(s, c);
+    addSystemObjects(c->staff(0));
+
+    // [WHEN] The panel is loaded
+    createModel();
+
+    // [THEN] The markings row sits inside the group
+    EXPECT_EQ(rowNames(), "[A:0] A S B [C:0] C");
+
+    // [THEN] B and C both belong to the group, C as its last instrument
+    const PartTreeItem* bItem = qobject_cast<const PartTreeItem*>(item(3));
+    const PartTreeItem* cItem = qobject_cast<const PartTreeItem*>(item(5));
+    ASSERT_TRUE(bItem && cItem);
+
+    EXPECT_EQ(bItem->sharedGroupRole(), LayoutPanelItemType::GROUP_MEMBER);
+    EXPECT_EQ(cItem->sharedGroupRole(), LayoutPanelItemType::GROUP_LAST_MEMBER);
+    EXPECT_EQ(cItem->sharedGroupHeader(), item(2));
 }
 
 TEST_F(InstrumentsScene_LayoutPanelTreeModelTests, Load_PartScore)
@@ -691,7 +755,7 @@ TEST_F(InstrumentsScene_LayoutPanelTreeModelTests, RemoveSelectedRows_WithoutPar
     std::shared_ptr<int> emptyChanges = countEmits(&LayoutPanelTreeModel::isEmptyChanged);
 
     // [THEN] B is removed without asking
-    EXPECT_CALL(*m_interactive, warningSync(_, _, _, _, _, _)).Times(0);
+    EXPECT_CALL(*m_interactive, warning(_, _, _, _, _, _)).Times(0);
     EXPECT_CALL(*m_parts, removeParts(_)).Times(1);
 
     // [WHEN] B is removed
@@ -716,13 +780,14 @@ TEST_F(InstrumentsScene_LayoutPanelTreeModelTests, RemoveSelectedRows_WithParts_
     });
 
     // [THEN] The user is asked, and says yes
-    EXPECT_CALL(*m_interactive, warningSync(_, _, _, _, _, _))
-    .WillOnce(Return(IInteractive::Result(static_cast<int>(IInteractive::Button::Yes))));
+    EXPECT_CALL(*m_interactive, warning(_, _, _, _, _, _))
+    .WillOnce(Return(dialogResult(IInteractive::Button::Yes)));
     EXPECT_CALL(*m_parts, removeParts(_)).Times(1);
 
     // [WHEN] B is removed
     m_model->selectRow(row(2));
     m_model->removeSelectedRows();
+    async::processMessages(); // the answer
 
     // [THEN] Its row is gone
     EXPECT_EQ(rowNames(), "[A:0] A");
@@ -741,13 +806,14 @@ TEST_F(InstrumentsScene_LayoutPanelTreeModelTests, RemoveSelectedRows_WithParts_
     });
 
     // [THEN] The user is asked, and says no
-    EXPECT_CALL(*m_interactive, warningSync(_, _, _, _, _, _))
-    .WillOnce(Return(IInteractive::Result(static_cast<int>(IInteractive::Button::No))));
+    EXPECT_CALL(*m_interactive, warning(_, _, _, _, _, _))
+    .WillOnce(Return(dialogResult(IInteractive::Button::No)));
     EXPECT_CALL(*m_parts, removeParts(_)).Times(0);
 
     // [WHEN] B is removed
     m_model->selectRow(row(2));
     m_model->removeSelectedRows();
+    async::processMessages(); // the answer
 
     // [THEN] Its row stays
     EXPECT_EQ(rowNames(), "[A:0] A B");
@@ -763,7 +829,7 @@ TEST_F(InstrumentsScene_LayoutPanelTreeModelTests, RemoveSelectedRows_MarkingsWi
     createModel(); // [A:0] A [B:0] B
 
     // [THEN] Markings are removed without asking
-    EXPECT_CALL(*m_interactive, warningSync(_, _, _, _, _, _)).Times(0);
+    EXPECT_CALL(*m_interactive, warning(_, _, _, _, _, _)).Times(0);
     EXPECT_CALL(*m_parts, removeSystemObjects(_)).Times(1);
 
     // [WHEN] The markings row above B is removed
@@ -782,7 +848,7 @@ TEST_F(InstrumentsScene_LayoutPanelTreeModelTests, RemoveSelectedRows_StaffWithP
     createModel(); // [A:0] A
 
     // [THEN] The staff is removed without asking
-    EXPECT_CALL(*m_interactive, warningSync(_, _, _, _, _, _)).Times(0);
+    EXPECT_CALL(*m_interactive, warning(_, _, _, _, _, _)).Times(0);
     EXPECT_CALL(*m_masterParts, removeStaves(_)).Times(1);
 
     // [WHEN] The first staff is removed
@@ -847,7 +913,7 @@ TEST_F(InstrumentsScene_LayoutPanelTreeModelTests, MoveRows_InvalidArguments)
     createModel(); // [A:0] A B C
 
     // [THEN] Nothing is sent to the score
-    EXPECT_CALL(*m_parts, reorderParts(_, _)).Times(0);
+    EXPECT_CALL(*m_parts, setPartsLayout(_)).Times(0);
 
     // [WHEN] Rows are moved with bad arguments
     // [THEN] Nothing moves
@@ -870,7 +936,7 @@ TEST_F(InstrumentsScene_LayoutPanelTreeModelTests, MoveRows_StaffOutOfPart)
 
     // [THEN] Nothing is sent to the score
     EXPECT_CALL(*m_parts, reorderStaves(_)).Times(0);
-    EXPECT_CALL(*m_parts, reorderParts(_, _)).Times(0);
+    EXPECT_CALL(*m_parts, setPartsLayout(_)).Times(0);
 
     // [WHEN] A staff of A is moved onto the markings row above B
     // [THEN] Nothing moves
@@ -890,7 +956,7 @@ TEST_F(InstrumentsScene_LayoutPanelTreeModelTests, MoveSelectedRowsDown)
     createModel(); // [A:0] A B C
 
     // [THEN] The new order is sent to the score once
-    EXPECT_CALL(*m_parts, reorderParts(_, _)).Times(1);
+    EXPECT_CALL(*m_parts, setPartsLayout(_)).Times(1);
 
     // [WHEN] B is moved down
     m_model->selectRow(row(2));
@@ -911,7 +977,7 @@ TEST_F(InstrumentsScene_LayoutPanelTreeModelTests, MoveSelectedRowsUp)
     createModel(); // [A:0] A B C
 
     // [THEN] Each move is sent to the score
-    EXPECT_CALL(*m_parts, reorderParts(_, _)).Times(2);
+    EXPECT_CALL(*m_parts, setPartsLayout(_)).Times(2);
 
     // [WHEN] C is moved up
     m_model->selectRow(row(3));
@@ -937,7 +1003,7 @@ TEST_F(InstrumentsScene_LayoutPanelTreeModelTests, MoveSelectedRowsUpAndDown_Not
     createModel(); // [A:0] A B
 
     // [THEN] Nothing is sent to the score
-    EXPECT_CALL(*m_parts, reorderParts(_, _)).Times(0);
+    EXPECT_CALL(*m_parts, setPartsLayout(_)).Times(0);
 
     // [WHEN] A is moved up and B is moved down
     m_model->selectRow(row(1));
@@ -957,7 +1023,7 @@ TEST_F(InstrumentsScene_LayoutPanelTreeModelTests, MoveSelectedRowsDown_Staff)
 
     // [THEN] Only the staff order is sent to the score
     EXPECT_CALL(*m_parts, reorderStaves(_)).Times(1);
-    EXPECT_CALL(*m_parts, reorderParts(_, _)).Times(0);
+    EXPECT_CALL(*m_parts, setPartsLayout(_)).Times(0);
 
     // [WHEN] The first staff is moved down
     m_model->selectRow(childRow(1, 0));
@@ -977,7 +1043,7 @@ TEST_F(InstrumentsScene_LayoutPanelTreeModelTests, EndActiveDrag_AppliesOrder)
     createModel(); // [A:0] A B C
 
     // [THEN] Nothing is sent to the score while dragging
-    EXPECT_CALL(*m_parts, reorderParts(_, _)).Times(0);
+    EXPECT_CALL(*m_parts, setPartsLayout(_)).Times(0);
 
     // [WHEN] A is dragged down past B and C
     m_model->startActiveDrag();
@@ -987,7 +1053,7 @@ TEST_F(InstrumentsScene_LayoutPanelTreeModelTests, EndActiveDrag_AppliesOrder)
     Mock::VerifyAndClearExpectations(m_parts.get());
 
     // [THEN] The order is sent once, on drop
-    EXPECT_CALL(*m_parts, reorderParts(_, _)).Times(1);
+    EXPECT_CALL(*m_parts, setPartsLayout(_)).Times(1);
 
     // [WHEN] A is dropped
     m_model->endActiveDrag();
@@ -1004,7 +1070,7 @@ TEST_F(InstrumentsScene_LayoutPanelTreeModelTests, EndActiveDrag_WithoutMoves)
     createModel(); // [A:0] A B
 
     // [THEN] Nothing is sent to the score
-    EXPECT_CALL(*m_parts, reorderParts(_, _)).Times(0);
+    EXPECT_CALL(*m_parts, setPartsLayout(_)).Times(0);
 
     // [WHEN] A drag ends without moving anything
     m_model->startActiveDrag();
@@ -1024,9 +1090,10 @@ TEST_F(InstrumentsScene_LayoutPanelTreeModelTests, MoveRows_MarkingsOntoMarkings
     std::shared_ptr<int> resets = countEmits(&QAbstractItemModel::modelReset);
 
     // [THEN] The score replaces C's markings with B's
-    EXPECT_CALL(*m_parts, reorderParts(_, _)).WillOnce(InvokeWithoutArgs([this, b]() {
+    EXPECT_CALL(*m_parts, setPartsLayout(_)).WillOnce(InvokeWithoutArgs([this, b]() {
         removeSystemObjects(b->staff(0));
         m_systemObjectStavesChanged.notify();
+        return true;
     }));
 
     // [WHEN] The markings row above B is moved down past B, onto C's markings
@@ -1069,9 +1136,10 @@ TEST_F(InstrumentsScene_LayoutPanelTreeModelTests, MoveRows_ScoreAddsMarkings)
     std::shared_ptr<int> resets = countEmits(&QAbstractItemModel::modelReset);
 
     // [THEN] While the order is applied, the score adds markings to C
-    EXPECT_CALL(*m_parts, reorderParts(_, _)).WillOnce(InvokeWithoutArgs([this, c]() {
+    EXPECT_CALL(*m_parts, setPartsLayout(_)).WillOnce(InvokeWithoutArgs([this, c]() {
         addSystemObjects(c->staff(0));
         m_systemObjectStavesChanged.notify();
+        return true;
     }));
 
     // [WHEN] C is moved up past B
@@ -1093,8 +1161,9 @@ TEST_F(InstrumentsScene_LayoutPanelTreeModelTests, MoveRows_PartsChangeDuringMov
     std::shared_ptr<int> resets = countEmits(&QAbstractItemModel::modelReset);
 
     // [THEN] The score reports changed instruments while the order is applied
-    EXPECT_CALL(*m_parts, reorderParts(_, _)).WillOnce(InvokeWithoutArgs([this]() {
+    EXPECT_CALL(*m_parts, setPartsLayout(_)).WillOnce(InvokeWithoutArgs([this]() {
         m_partsNotifier.changed();
+        return true;
     }));
 
     // [WHEN] C is moved up
@@ -1116,9 +1185,10 @@ TEST_F(InstrumentsScene_LayoutPanelTreeModelTests, MoveRows_NotationChangeDuring
     std::shared_ptr<int> resets = countEmits(&QAbstractItemModel::modelReset);
 
     // [THEN] Another score becomes current while the order is applied, and the panel waits
-    EXPECT_CALL(*m_parts, reorderParts(_, _)).WillOnce(InvokeWithoutArgs([this, resets]() {
+    EXPECT_CALL(*m_parts, setPartsLayout(_)).WillOnce(InvokeWithoutArgs([this, resets]() {
         m_currentNotationChanged.notify();
         EXPECT_EQ(*resets, 0);
+        return true;
     }));
 
     // [WHEN] C is moved up
@@ -1372,6 +1442,24 @@ TEST_F(InstrumentsScene_LayoutPanelTreeModelTests, OnScoreChanged_UpdatesSetting
     EXPECT_TRUE(m_model->isStaveSharingEnabled());
     EXPECT_TRUE(m_model->isHideEmptyStavesEnabled());
     EXPECT_EQ(*hideChanges, 1);
+}
+
+TEST_F(InstrumentsScene_LayoutPanelTreeModelTests, OnScoreChanged_SharedGroupEnabledChanged)
+{
+    // [GIVEN] An instrument and a shared-staves group, stave sharing off
+    addPart(u"A");
+    addSharedPart(u"S");
+    createModel(); // [A:0] A S
+
+    std::shared_ptr<int> groupChanges = countEmits(&LayoutPanelTreeModel::sharedGroupEnabledChanged);
+
+    // [WHEN] The score turns on stave sharing
+    m_score->style().set(Sid::enableStaveSharing, true);
+    m_scoreChanges.send(ScoreChanges());
+
+    // [THEN] The panel reports that the group is now combined
+    EXPECT_TRUE(item(2)->isEnabled());
+    EXPECT_EQ(*groupChanges, 1);
 }
 
 TEST_F(InstrumentsScene_LayoutPanelTreeModelTests, SetupNotationConnections_TextEditingIgnored)
@@ -1705,4 +1793,18 @@ TEST_F(InstrumentsScene_LayoutPanelTreeModelTests, AddInstrumentsKeyboardShortcu
     // [THEN] The panel shows none
     EXPECT_EQ(*shortcutChanges, 1);
     EXPECT_TRUE(m_model->addInstrumentsKeyboardShortcut().isEmpty());
+}
+
+TEST_F(InstrumentsScene_LayoutPanelTreeModelTests, UngroupSharedGroup)
+{
+    // [GIVEN] An instrument and a shared-staves group
+    addPart(u"A");
+    const Part* s = addSharedPart(u"S");
+    createModel();
+
+    // [THEN] The group is removed from the main score
+    EXPECT_CALL(*m_masterParts, ungroupSharedPart(s->id())).Times(1);
+
+    // [WHEN] The group is ungrouped
+    m_model->ungroupSharedGroup(s->id().toQString());
 }

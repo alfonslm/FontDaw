@@ -441,7 +441,8 @@ public:
     TextBase* addText(TextStyleType type, EngravingItem* destinationElement = nullptr);
 
     void deleteItem(EngravingItem*);
-    void deleteMeasures(MeasureBase* firstMeasure, MeasureBase* lastMeasure, bool preserveTies = false);
+    // FontDaw (FD-228): moveStaffTypeChanges false for a join
+    void deleteMeasures(MeasureBase* firstMeasure, MeasureBase* lastMeasure, bool preserveTies = false, bool moveStaffTypeChanges = true);
     void restoreInitialKeySigAndTimeSig();
     void reconnectSlurs(MeasureBase* mbStart, MeasureBase* mbLast);
     void cmdDeleteSelection();
@@ -779,7 +780,7 @@ public:
     MeasureBase* insertBox(MeasureBase* box, MeasureBase* beforeMeasure = nullptr,
                            const InsertMeasureOptions& options = InsertMeasureOptions());
 
-    std::list<Score*> scoreList();
+    std::vector<Score*> scoreList();
 
     void appendMeasures(int numMeasures);
 

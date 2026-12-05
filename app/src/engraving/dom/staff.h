@@ -81,6 +81,7 @@ public:
     Part* originPart(const Fraction& tick) const;
 
     ClefList& clefList() { return m_clefs; }
+    const ClefList& clefList() const { return m_clefs; }
     ClefTypeList clefType(const Fraction&) const;
     ClefTypeList defaultClefType() const { return m_defaultClefType; }
     void setDefaultClefType(const ClefTypeList& l) { m_defaultClefType = l; }
@@ -105,7 +106,8 @@ public:
 
     Interval transpose(const Fraction& tick) const;
 
-    KeyList* keyList() { return &m_keys; }
+    KeyList& keyList() { return m_keys; }
+    const KeyList& keyList() const { return m_keys; }
     Key key(const Fraction& tick) const { return keySigEvent(tick).key(); }
     Key concertKey(const Fraction& tick) const { return keySigEvent(tick).concertKey(); }
     KeySigEvent keySigEvent(const Fraction&) const;
@@ -164,6 +166,11 @@ public:
     StaffType* staffType(const Fraction&);
     StaffType* setStaffType(const Fraction&, const StaffType&);
     void removeStaffType(const Fraction&);
+    // FontDaw (FD-240, score repair b1): erase the entry at `tick` without rescaling the manual offsets
+    // (no setLocalSpatium), then staffTypeListChanged; for the undoable repairs in
+    // editing/repairstafftypechanges.h, which must leave offsets exactly as they were. Refuses tick 0
+    // (the staff's first type is kept outside the list). Compare moveStaffType.
+    void eraseStaffTypeEntryRaw(const Fraction& tick);
     void staffTypeListChanged(const Fraction&);
 
     std::pair<int, int> staffTypeRange(const Fraction&) const;

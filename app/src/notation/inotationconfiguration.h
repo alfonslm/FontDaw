@@ -62,6 +62,8 @@ public:
 
     virtual muse::async::Notification backgroundChanged() const = 0;
 
+    // FontDaw (FD-174): the page colour whatever the inversion, for the Page view
+    virtual QColor paperColor() const = 0;
     virtual QColor foregroundColor() const = 0;
     virtual void setForegroundColor(const QColor& color) = 0;
 

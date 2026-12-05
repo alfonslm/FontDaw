@@ -49,6 +49,7 @@ public:
 
     MOCK_METHOD(muse::async::Notification, backgroundChanged, (), (const, override));
 
+    MOCK_METHOD(QColor, paperColor, (), (const, override)); // FontDaw (FD-174)
     MOCK_METHOD(QColor, foregroundColor, (), (const, override));
     MOCK_METHOD(void, setForegroundColor, (const QColor&), (override));
 

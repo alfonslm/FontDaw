@@ -96,7 +96,6 @@
 #include "../dom/tupletmap.h"
 #include "../dom/utils.h"
 #include "../dom/volta.h"
-#include "../infrastructure/messagebox.h"
 
 #include "addremoveelement.h"
 #include "editstaffbrackets.h"
@@ -271,9 +270,8 @@ Tuplet* Score::addTuplet(ChordRest* destinationChordRest, Fraction ratio, Tuplet
 
     Fraction fr = f * Fraction(1, _ratio.denominator());
     if (!TDuration::isValid(fr)) {
-        MessageBox(iocContext()).warning(muse::mtrc("engraving", "Cannot create tuplet with ratio %1 for duration %2")
-                                         .arg(_ratio.toString(), f.toString()).toStdString(),
-                                         std::string(), { MessageBox::Ok });
+        LOGD() << "cannot create tuplet with ratio " << _ratio.toString() << " for duration " << f.toString();
+        MScore::setError(MsError::TUPLET_RATIO_NOT_POSSIBLE);
         return nullptr;
     }
 
@@ -376,10 +374,9 @@ Tuplet* Score::addTuplet(ChordRest* destinationChordRest, const Fraction& ratio,
                          TupletNumberType numberType, TupletBracketType bracketType)
 {
     if (!canAddTuplet(destinationChordRest, ratio, baseLen)) {
-        const Fraction duration = baseLen.fraction() * ratio.denominator();
-        MessageBox(iocContext()).warning(muse::mtrc("engraving", "Cannot create tuplet with ratio %1 for duration %2")
-                                         .arg(ratio.toString(), duration.toString()).toStdString(),
-                                         std::string(), { MessageBox::Ok });
+        LOGD() << "cannot create tuplet with ratio " << ratio.toString()
+               << " for duration " << (baseLen.fraction() * ratio.denominator()).toString();
+        MScore::setError(isValidTuplet(ratio, baseLen) ? MsError::NO_SPACE_FOR_TUPLET : MsError::TUPLET_RATIO_NOT_POSSIBLE);
         return nullptr;
     }
 
@@ -1741,7 +1738,7 @@ void Score::deleteItem(EngravingItem* el)
 //   deleteMeasures
 //---------------------------------------------------------
 
-void Score::deleteMeasures(MeasureBase* mbStart, MeasureBase* mbEnd, bool preserveTies)
+void Score::deleteMeasures(MeasureBase* mbStart, MeasureBase* mbEnd, bool preserveTies, bool moveStaffTypeChanges)
 {
     select(0, SelectType::SINGLE, 0);
 
@@ -1799,7 +1796,7 @@ void Score::deleteMeasures(MeasureBase* mbStart, MeasureBase* mbEnd, bool preser
         Measure* startMeasure = score->tick2measure(startTick);
         Measure* endMeasure = score->tick2measure(endTick);
 
-        score->undoRemoveMeasures(startMeasure, endMeasure, preserveTies);
+        score->undoRemoveMeasures(startMeasure, endMeasure, preserveTies, moveStaffTypeChanges);
 
         // adjust views
         Measure* focusOn = startMeasure->prevMeasure() ? startMeasure->prevMeasure() : score->firstMeasure();
@@ -3885,11 +3882,11 @@ void Score::updateInstrumentChangeTranspositions(KeySigEvent& key, Staff* staff,
 {
     DO_ASSERT(staff->score() == this);
     if (!key.forInstrumentChange()) {
-        KeyList* kl = staff->keyList();
-        int nextTick = kl->nextKeyTick(tick.ticks());
+        const KeyList& kl = staff->keyList();
+        int nextTick = kl.nextKeyTick(tick.ticks());
 
         while (nextTick != -1) {
-            KeySigEvent e = kl->key(nextTick);
+            KeySigEvent e = kl.key(nextTick);
             if (e.forInstrumentChange()) {
                 if (key.isAtonal() && !e.isAtonal()) {
                     e.setMode(KeyMode::NONE);
@@ -3914,7 +3911,7 @@ void Score::updateInstrumentChangeTranspositions(KeySigEvent& key, Staff* staff,
                 if (keySig) {
                     undo(new ChangeKeySig(keySig, e, keySig->showCourtesy()));
                 }
-                nextTick = kl->nextKeyTick(nextTick);
+                nextTick = kl.nextKeyTick(nextTick);
             } else {
                 nextTick = -1;
             }
@@ -4019,6 +4016,14 @@ void Score::undoRemoveStaff(Staff* staff)
     const staff_idx_t staffIndex = staff->idx();
     assert(staffIndex != muse::nidx);
 
+    const track_idx_t removedTrack = staff2track(staffIndex);
+    EditStaveSharing::remapUserTrackMaps(transactionManager()->currentOrDummyTransaction(), this, [removedTrack](track_idx_t track) {
+        if (track >= removedTrack && track < removedTrack + VOICES) {
+            return muse::nidx;
+        }
+        return track > removedTrack ? track - VOICES : track;
+    });
+
     std::vector<Spanner*> spannersToRemove;
 
     for (auto it = m_spanner.cbegin(); it != m_spanner.cend(); ++it) {
@@ -4062,6 +4067,11 @@ void Score::undoRemoveStaff(Staff* staff)
 
 void Score::undoInsertStaff(Staff* staff, staff_idx_t ridx, bool createRests)
 {
+    const track_idx_t insertedTrack = staff2track(staffIdx(staff->part()) + ridx);
+    EditStaveSharing::remapUserTrackMaps(transactionManager()->currentOrDummyTransaction(), this, [insertedTrack](track_idx_t track) {
+        return track >= insertedTrack ? track + VOICES : track;
+    });
+
     undo(new InsertStaff(staff, ridx));
     staff_idx_t idx = staffIdx(staff->part()) + ridx;
     for (Measure* m = firstMeasure(); m; m = m->nextMeasure()) {
@@ -5294,10 +5304,24 @@ void Score::undoRemoveMeasures(Measure* m1, Measure* m2, bool preserveTies, bool
     // delete staffTypeChanges in removed measures
     if (moveStaffTypeChanges) {
         for (Measure* m = m1; m && m != m2->nextMeasure(); m = m->nextMeasure()) {
-            for (size_t i = m->el().size(); i > 0; --i) {
-                EngravingItem* el = m->el().at(i - 1);
-                if (el && el->isStaffTypeChange()) {
-                    deleteItem(el);
+            // FontDaw (FD-240): deleting a change also deletes its linked twins, which can be in this
+            // bar too (a linked staff in the same score); collect the changes first, then delete the
+            // ones still there. Indexing el() while deleting went past its end (std::out_of_range).
+            // FontDaw (FD-240): and those held by the bar's multimeasure rest (same tick)
+            std::vector<std::pair<Measure*, EngravingItem*> > staffTypeChanges;
+            for (Measure* holder : { m, m->mmRest() }) {
+                if (!holder) {
+                    continue;
+                }
+                for (EngravingItem* el : holder->el()) {
+                    if (el && el->isStaffTypeChange()) {
+                        staffTypeChanges.push_back({ holder, el });
+                    }
+                }
+            }
+            for (auto it = staffTypeChanges.rbegin(); it != staffTypeChanges.rend(); ++it) {
+                if (muse::contains(it->first->el(), it->second)) {
+                    deleteItem(it->second);
                 }
             }
         }

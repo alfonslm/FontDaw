@@ -1019,7 +1019,23 @@ void Measure::remove(EngravingItem* e)
             // st currently points to an list element that is about to be removed
             // make a copy now to use on undo/redo
             StaffType* st = new StaffType(*stc->staffType());
-            if (!tick().isZero()) {
+            // FontDaw (FD-213): other changes of this staff in this bar share the entry; keep it for them
+            bool sharedEntry = false;
+            // FontDaw (FD-240): a bar and its multimeasure rest have the same tick, so their changes
+            // share the entry too
+            std::vector<const Measure*> holders { this };
+            if (const Measure* other = isMMRest() ? mmRestFirst() : mmRest()) {
+                holders.push_back(other);
+            }
+            for (const Measure* holder : holders) {
+                for (const EngravingItem* other : holder->el()) {
+                    if (other && other != e && other->isStaffTypeChange() && other->staffIdx() == e->staffIdx()) {
+                        sharedEntry = true;
+                        break;
+                    }
+                }
+            }
+            if (!tick().isZero() && !sharedEntry) {
                 staff->removeStaffType(tick());
             }
             stc->setStaffType(st, true);
@@ -1400,9 +1416,12 @@ bool Measure::acceptDrop(EditData& data) const
     case ElementType::BAR_LINE:
     case ElementType::SYMBOL:
     case ElementType::CLEF:
-    case ElementType::STAFFTYPE_CHANGE:
         // Always drop to single staff
         return true;
+
+    case ElementType::STAFFTYPE_CHANGE:
+        // FontDaw (FD-213): one change per staff and bar, as for the palette's action icon
+        return canAddStaffTypeChange(staffIdx);
 
     case ElementType::STRING_TUNINGS:
         return canAddStringTunings(staffIdx);
@@ -1699,6 +1718,11 @@ EngravingItem* Measure::drop(Transaction& tx, EditData& data)
 
     case ElementType::STAFFTYPE_CHANGE:
     {
+        // FontDaw (FD-213): a second change of the same staff in this bar would share its entry
+        if (!canAddStaffTypeChange(staffIdx)) {
+            delete e;
+            return nullptr;
+        }
         e->setOwnershipParent(this);
         e->setTrack(trackZeroVoice(data.track));
         score()->undoAddElement(e);

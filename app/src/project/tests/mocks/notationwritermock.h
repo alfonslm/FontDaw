@@ -37,6 +37,10 @@ public:
     MOCK_METHOD(muse::Ret, writeList, (const notation::INotationPtrList& notations, muse::io::IODevice& device, const Options& options),
                 (override));
 
+    MOCK_METHOD(bool, supportsBatchPartExport, (), (const, override));
+    MOCK_METHOD(muse::Ret, writeParts,
+                (notation::INotationPtr masterNotation, const PartExportTargetList& targets, const Options& options), (override));
+
     MOCK_METHOD(muse::Progress*, progress, (), (override));
     MOCK_METHOD(void, abort, (), (override));
 };

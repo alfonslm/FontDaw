@@ -38,6 +38,8 @@
 #include "io/ifilesystem.h"
 #include "async/asyncable.h"
 #include "notation/types/viewmode.h"
+#include "importexport/audioexport/iaudioexportconfiguration.h"
+#include "exportclipwarning.h"
 
 namespace mu::project {
 class ExportProjectScenario : public IExportProjectScenario, public muse::async::Asyncable, public muse::Contextable
@@ -47,6 +49,7 @@ public:
     muse::GlobalInject<IProjectConfiguration> configuration;
     muse::GlobalInject<iex::imagesexport::IImagesExportConfiguration> imagesExportConfiguration;
     muse::GlobalInject<INotationWritersRegister> writers;
+    muse::GlobalInject<iex::audioexport::IAudioExportConfiguration> audioExportConfiguration; //! FontDaw: the clipping warning setting
     muse::GlobalInject<muse::IPlatformInteractive> platformInteractive;
     muse::ContextInject<muse::IInteractive> interactive = { this };
     muse::ContextInject<project::IProjectSession> context = { this };
@@ -58,13 +61,15 @@ public:
 
     std::vector<INotationWriter::UnitType> supportedUnitTypes(const ExportType& exportType) const override;
 
-    muse::RetVal<muse::io::path_t> askExportPath(const notation::INotationPtrList& notations, const ExportType& exportType,
-                                                 INotationWriter::UnitType unitType = INotationWriter::UnitType::PER_PART,
-                                                 muse::io::path_t defaultDirPath = "") const override;
+    muse::async::Promise<muse::io::path_t> askExportPath(const notation::INotationPtrList& notations, const ExportType& exportType,
+                                                         INotationWriter::UnitType unitType = INotationWriter::UnitType::PER_PART,
+                                                         muse::io::path_t defaultDirPath = "", bool withMidiTempoMap = false) const override;
 
     muse::async::Promise<muse::Ret> exportScores(notation::INotationPtrList notations, const muse::io::path_t destinationPath,
                                                  INotationWriter::UnitType unitType = INotationWriter::UnitType::PER_PART,
-                                                 bool openDestinationFolderOnExport = false) const override;
+                                                 bool openDestinationFolderOnExport = false,
+                                                 bool askAboutClipping = false,
+                                                 bool withMidiTempoMap = false) const override;
 
     const ExportInfo& exportInfo() const override;
     void setExportInfo(const ExportInfo& exportInfo) override;
@@ -94,7 +99,8 @@ private:
     /// is not initialized yet, so we can't be certain about the page count. We should not initialize
     /// these scores either, until the user really starts the export, because initializing these scores
     /// means making changes to the file, which can't be done without the user's consent.
-    bool guessIsCreatingOnlyOneFile(const notation::INotationPtrList& notations, INotationWriter::UnitType unitType) const;
+    bool guessIsCreatingOnlyOneFile(const notation::INotationPtrList& notations, INotationWriter::UnitType unitType,
+                                    bool withMidiTempoMap = false) const;
 
     bool isMainNotation(notation::INotationPtr notation) const;
     notation::IMasterNotationPtr masterNotation() const;
@@ -103,11 +109,13 @@ private:
                                         bool isExportingOnlyOneScore, int pageIndex = -1) const;
 
     std::vector<ExportFile> exportFiles(const notation::INotationPtrList& notations, const muse::io::path_t& destinationPath,
-                                        INotationWriterPtr writer, INotationWriter::UnitType unitType, bool isCreatingOnlyOneFile) const;
+                                        INotationWriterPtr writer, INotationWriter::UnitType unitType, bool isCreatingOnlyOneFile,
+                                        bool withMidiTempoMap = false) const;
 
     void startNextExportLater() const;
     void startExport(const notation::INotationPtrList& notations, const muse::io::path_t& destinationPath,
-                     INotationWriter::UnitType unitType, bool openDestinationFolderOnExport,
+                     INotationWriter::UnitType unitType, bool openDestinationFolderOnExport, bool askAboutClipping,
+                     bool withMidiTempoMap,
                      const muse::async::Promise<muse::Ret>::Resolve& resolve) const;
 
     void exportNextFiles(const ExportStatePtr& state) const;
@@ -115,6 +123,13 @@ private:
 
     void askForReplaceFile(const ExportStatePtr& state) const;
     void askForRetry(const ExportStatePtr& state) const;
+
+    //! NOTE FontDaw: after all the files are written and closed: asks once about the files whose mix is above full scale,
+    //! then finishes the export (Cancel removes all the files). Logs only when the export may not ask
+    void finishOrAskAboutClipping(const ExportStatePtr& state) const;
+    void collectWrittenFiles(const ExportStatePtr& state, const std::vector<muse::io::path_t>& paths, const muse::Ret& ret) const;
+    //! NOTE Removes a file, trying again a few times: on Windows remove() may fail right after close()
+    bool removeFileWithRetry(const muse::io::path_t& path) const;
     void continueExportLater(const ExportStatePtr& state) const;
 
     muse::Ret writeFile(const ExportFile& file) const;

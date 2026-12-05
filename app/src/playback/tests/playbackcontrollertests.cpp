@@ -39,6 +39,7 @@
 #include "project/tests/mocks/projectaudiosettingsmock.h"
 
 #include "notation/internal/notationsolomutestate.h"
+#include "notation/tests/mocks/excerptnotationmock.h"
 #include "notation/tests/mocks/masternotationmock.h"
 #include "notation/tests/mocks/notationautomationmock.h"
 #include "notation/tests/mocks/notationconfigurationmock.h"
@@ -529,6 +530,27 @@ TEST_F(PlaybackControllerTests, SendsFaderValuesWhenThereIsNoAutomation)
     startPlayback();
 }
 
+// FD-216: the master has no mute, and its Mastering mode reaches the engine with its control params.
+// Even master params that say "muted" (they are never saved so, but could come back from the engine)
+// are sent unmuted.
+TEST_F(PlaybackControllerTests, SendsTheMasterUnmutedWithItsMasteringMode)
+{
+    // [GIVEN] Master params that say muted, in Mastering mode
+    setUpProject(std::make_shared<notation::AutomationData>());
+
+    project::AudioOutputParams master;
+    master.muted = true;
+    master.mastering = true;
+    ON_CALL(*m_audioSettings, masterAudioOutputParams()).WillByDefault(ReturnRefOfCopy(master));
+
+    // [THEN] The master is sent unmuted, with the clamp on
+    EXPECT_CALL(*m_playback, setMasterControlParams(AllOf(Field(&audio::ControlParams::muted, false),
+                                                          Field(&audio::ControlParams::clipAtFullScale, true)))).Times(1);
+
+    // [WHEN] The project is opened
+    startPlayback();
+}
+
 TEST_F(PlaybackControllerTests, ResendsOnlyMasterOnMasterVolumeEdit)
 {
     // [GIVEN] An opened project
@@ -796,6 +818,41 @@ TEST_F(PlaybackControllerTests, ATrackAddedAfterLoadingStillMarksTheProject)
 
     trackAdded.send(OTHER_ID);
     drainDeferredCalls();
+}
+
+
+// FontDaw (FD-175): a part that has not seen a new track gets the track's starting solo-mute state set
+// up without a change notification, so opening a project does not mark it unsaved
+TEST_F(PlaybackControllerTests, APartGetsTheStartingStateOfANewTrackWithoutAChange)
+{
+    // [GIVEN] A project with one part score that does not know the track yet (no stored audio
+    // settings, so every track is new)
+    setUpProject(std::make_shared<notation::AutomationData>());
+
+    auto partSoloMute = std::make_shared<notation::NotationSoloMuteState>();
+    auto partParts = std::make_shared<NiceMock<notation::NotationPartsMock> >(); // part() gives none: muted
+    auto partNotation = std::make_shared<NiceMock<notation::NotationMock> >();
+    ON_CALL(*partNotation, soloMuteState()).WillByDefault(Return(notation::INotationSoloMuteStatePtr(partSoloMute)));
+    ON_CALL(*partNotation, parts()).WillByDefault(Return(notation::INotationPartsPtr(partParts)));
+    auto excerpt = std::make_shared<NiceMock<notation::ExcerptNotationMock> >();
+    ON_CALL(*excerpt, notation()).WillByDefault(Return(notation::INotationPtr(partNotation)));
+    ON_CALL(*m_masterNotation, excerpts()).WillByDefault(ReturnRefOfCopy(notation::ExcerptNotationList { excerpt }));
+
+    async::Asyncable receiver;
+    bool changeSent = false;
+    partSoloMute->trackSoloMuteStateChanged().onReceive(&receiver, [&changeSent](const auto&, const auto&) {
+        changeSent = true;
+    });
+
+    // [WHEN] The track is added while the project loads
+    startPlayback();
+
+    // [THEN] The part has the track's starting state, and no change was sent
+    ASSERT_TRUE(partSoloMute->trackSoloMuteStateExists(TRACK_ID));
+    EXPECT_TRUE(partSoloMute->trackSoloMuteState(TRACK_ID).mute);
+    EXPECT_FALSE(changeSent);
+
+    ON_CALL(*m_masterNotation, excerpts()).WillByDefault(ReturnRefOfCopy(notation::ExcerptNotationList()));
 }
 
 }

@@ -53,13 +53,20 @@ class IExportProjectScenario : MODULE_CONTEXT_INTERFACE
 public:
     virtual std::vector<INotationWriter::UnitType> supportedUnitTypes(const ExportType& exportType) const = 0;
 
-    virtual muse::RetVal<muse::io::path_t> askExportPath(const notation::INotationPtrList& notations, const ExportType& exportType,
-                                                         INotationWriter::UnitType unitType = INotationWriter::UnitType::PER_PART,
-                                                         muse::io::path_t defaultPath = "") const = 0;
+    //! NOTE FontDaw: withMidiTempoMap adds one more file to a MIDI export: the main score's tempo map only,
+    //! named like the main score with " (tempo map)" added (FD-194)
+    virtual muse::async::Promise<muse::io::path_t> askExportPath(const notation::INotationPtrList& notations, const ExportType& exportType,
+                                                                 INotationWriter::UnitType unitType = INotationWriter::UnitType::PER_PART,
+                                                                 muse::io::path_t defaultPath = "", bool withMidiTempoMap = false) const = 0;
 
+    //! NOTE FontDaw: `askAboutClipping` lets an audio export ask the user, once at the end, what to do with files whose
+    //! mix goes above full scale. Only an export the user started from the export dialog sets it; the others
+    //! (cloud save, plugins) never ask and only log
     virtual muse::async::Promise<muse::Ret> exportScores(notation::INotationPtrList notations, const muse::io::path_t destinationPath,
                                                          INotationWriter::UnitType unitType = INotationWriter::UnitType::PER_PART,
-                                                         bool openDestinationFolderOnExport = false) const = 0;
+                                                         bool openDestinationFolderOnExport = false,
+                                                         bool askAboutClipping = false,
+                                                         bool withMidiTempoMap = false) const = 0;
 
     virtual const ExportInfo& exportInfo() const = 0;
     virtual void setExportInfo(const ExportInfo& exportInfo) = 0;

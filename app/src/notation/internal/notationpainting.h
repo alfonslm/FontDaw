@@ -24,11 +24,17 @@
 
 #include "../inotationpainting.h"
 
+#include <vector>
+
+#include "async/asyncable.h"
 #include "modularity/ioc.h"
 #include "../inotationconfiguration.h"
 #include "engraving/iengravingconfiguration.h"
 #include "engraving/rendering/iscorerenderer.h"
 #include "ui/iuicontextconfiguration.h"
+
+#include "fontdawinvertedimages.h"
+#include "fontdawlightnessinversion.h"
 
 namespace mu::engraving {
 class Score;
@@ -37,7 +43,7 @@ class Page;
 
 namespace mu::notation {
 class Notation;
-class NotationPainting : public INotationPainting, public muse::Contextable
+class NotationPainting : public INotationPainting, public muse::Contextable, public muse::async::Asyncable // FontDaw (FD-233): Asyncable
 {
     muse::GlobalInject<INotationConfiguration> configuration;
     muse::GlobalInject<engraving::IEngravingConfiguration> engravingConfiguration;
@@ -46,10 +52,14 @@ class NotationPainting : public INotationPainting, public muse::Contextable
 
 public:
     NotationPainting(Notation* notation);
+    ~NotationPainting() override; // FontDaw (FD-174)
 
     void setViewMode(const ViewMode& viewMode) override;
     ViewMode viewMode() const override;
     muse::async::Notification viewModeChanged() const override;
+
+    muse::RectF draftContentRect() const override; // FontDaw (FD-233)
+    size_t fontdawDraftSheetComputations() const { return m_draftSheetComputations; } // FontDaw (FD-233): for the tests
 
     int pageCount() const override;
     muse::SizeF pageSizeInch() const override;
@@ -72,5 +82,22 @@ private:
     Notation* m_notation = nullptr;
 
     muse::async::Notification m_viewModeChanged;
+
+    // FontDaw (FD-174): the Draft view is laid out as PAGE and drawn without page edges
+    bool m_draftView = false;
+    void setInversionHooks(Options& opt); // screen only, when the view inverts
+    void paintDraftSheets(muse::draw::Painter* painter, const muse::RectF& frameRect) const; // FontDaw (FD-233)
+
+    // FontDaw (FD-233): the Draft view's sheets, one per page in page coordinates, kept until the
+    // next layout (Page::tbbox scans every element of a page, too slow for every repaint)
+    const std::vector<muse::RectF>& draftSheets() const;
+    muse::RectF draftSheet(const engraving::Page* page) const;
+    void invalidateDraftSheets() const;
+    mutable std::vector<const engraving::Page*> m_draftSheetPages;
+    mutable std::vector<muse::RectF> m_draftSheets;
+    mutable bool m_draftSheetsValid = false;
+    mutable const engraving::Score* m_draftSheetsSubscribedScore = nullptr;
+    mutable size_t m_draftSheetComputations = 0;
+    fontdaw::LightnessInversion m_inversion; // colours; images use the app's fontdaw::InvertedImages
 };
 }

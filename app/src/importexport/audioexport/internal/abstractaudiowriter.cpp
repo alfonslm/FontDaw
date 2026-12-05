@@ -22,6 +22,8 @@
 
 #include "abstractaudiowriter.h"
 
+#include "importexport/audioexport/audioexporttypes.h"
+
 #include "arrangement/iarrangementcontroller.h"
 
 #include <QCoreApplication>
@@ -161,6 +163,16 @@ Ret AbstractAudioWriter::doWriteAndWait(INotationPtr notation,
     return m_writeRet;
 }
 
+//! FontDaw: the Ret of a finished export: ok, with the peaks and what the format does with samples above full scale
+Ret AbstractAudioWriter::successRet(const SoundTrackFormat& format, const std::vector<float>& peaks)
+{
+    Ret ret = muse::make_ok();
+    ret.setData(EXPORT_PEAKS_KEY, peaks);
+    ret.setData(EXPORT_KEEPS_OVER_FULL_SCALE_KEY, keepsOverFullScale(format));
+    ret.setData(EXPORT_IS_LOSSY_KEY, isLossyFromFloat(format));
+    return ret;
+}
+
 void AbstractAudioWriter::doWrite(io::IODevice& dstDevice, const SoundTrackFormat& format)
 {
     muse::ContextInject<muse::audio::IPlayback> playbackInj = { m_iocContext };
@@ -201,13 +213,13 @@ void AbstractAudioWriter::doWrite(io::IODevice& dstDevice, const SoundTrackForma
         sendProgress(current, total, stage);
     });
 
-    playback->saveSoundTrack(std::move(format), dstDevice)
-    .onResolve(this, [this, playback, restorePlaybackState](const bool /*result*/) {
+    playback->saveSoundTrack(format, dstDevice)
+    .onResolve(this, [this, playback, restorePlaybackState, format](const SoundTrackResult& result) {
         LOGI() << "Successfully saved sound track";
 
         restorePlaybackState();
 
-        m_writeRet = muse::make_ok();
+        m_writeRet = successRet(format, result.peaks);
         m_isCompleted = true;
         m_progress.finish(muse::make_ok());
         playback->saveSoundTrackProgressChanged().disconnect(this);
@@ -272,10 +284,13 @@ Ret AbstractAudioWriter::writeParts(INotationPtr masterNotation, const PartExpor
     std::vector<muse::audio::SoundTrackTarget> engineTargets;
     engineTargets.reserve(targets.size());
     m_partsProgress.clear();
+    std::vector<size_t> givenIndexes; // FontDaw: the index in `targets` of each engine target
+    givenIndexes.reserve(targets.size());
 
     //! NOTE One engine target (one output file) per part, containing all of the part's tracks
     //! (a part has several when it has instrument changes)
-    for (const PartExportTarget& target : targets) {
+    for (size_t targetIndex = 0; targetIndex < targets.size(); ++targetIndex) {
+        const PartExportTarget& target = targets[targetIndex];
         IF_ASSERT_FAILED(target.notation && target.device) {
             continue;
         }
@@ -312,6 +327,7 @@ Ret AbstractAudioWriter::writeParts(INotationPtr masterNotation, const PartExpor
 
         engineTargets.push_back(std::move(engineTarget));
         m_partsProgress.push_back(target.progress);
+        givenIndexes.push_back(targetIndex);
     }
 
     if (engineTargets.empty()) {
@@ -332,7 +348,7 @@ Ret AbstractAudioWriter::writeParts(INotationPtr masterNotation, const PartExpor
     actualFormat.trailingSilenceDuration = std::isfinite(trailingSilenceSec)
                                            ? static_cast<msecs_t>(trailingSilenceSec) : msecs_t(0);
 
-    doWriteParts(engineTargets, actualFormat);
+    doWriteParts(engineTargets, givenIndexes, targets.size(), actualFormat);
 
     const bool waitForCompletion = muse::value(options, OptionKey::WAIT_FOR_COMPLETION, Val(true)).toBool();
     if (waitForCompletion) {
@@ -345,7 +361,9 @@ Ret AbstractAudioWriter::writeParts(INotationPtr masterNotation, const PartExpor
     return m_writeRet;
 }
 
-void AbstractAudioWriter::doWriteParts(const std::vector<muse::audio::SoundTrackTarget>& engineTargets, const SoundTrackFormat& format)
+void AbstractAudioWriter::doWriteParts(const std::vector<muse::audio::SoundTrackTarget>& engineTargets,
+                                       const std::vector<size_t>& givenIndexes, size_t givenTargetCount,
+                                       const SoundTrackFormat& format)
 {
     muse::ContextInject<muse::audio::IPlayback> playbackInj = { m_iocContext };
 
@@ -395,12 +413,15 @@ void AbstractAudioWriter::doWriteParts(const std::vector<muse::audio::SoundTrack
     exportOptions.idleUntilFirstNote = configuration()->idleUntilFirstNote();
 
     playback->saveSoundTracks(format, engineTargets, exportOptions)
-    .onResolve(this, [this, playback, restorePlaybackState](const bool /*result*/) {
+    .onResolve(this, [this, playback, restorePlaybackState, format, givenIndexes, givenTargetCount](const SoundTrackResult& result) {
         LOGI() << "Successfully saved sound tracks";
 
         restorePlaybackState();
 
-        m_writeRet = muse::make_ok();
+        //! FontDaw: one peak per given target, in the given order; -1 for the targets that were skipped
+        const std::vector<float> peaks = peaksForTargets(result.peaks, givenIndexes, givenTargetCount);
+
+        m_writeRet = successRet(format, peaks);
         m_isCompleted = true;
         m_progress.finish(muse::make_ok());
         playback->saveSoundTrackProgressChanged().disconnect(this);

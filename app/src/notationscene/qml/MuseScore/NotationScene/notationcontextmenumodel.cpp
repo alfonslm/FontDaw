@@ -36,11 +36,13 @@
 #include "notation/inotation.h"
 #include "notation/inotationselection.h"
 
-#include "notationscene/notationcommands.h"
+#include "notation/notationcommands.h"
 #include "palette/palettecommands.h"
 #include "instrumentsscene/instrumentscommands.h"
 
 #include "widgets/editstyleutils.h"
+
+#include "notation/fontdawviewmodes.h" // FontDaw (FD-174)
 
 using namespace mu::notation;
 using namespace mu::palette;
@@ -106,8 +108,8 @@ MenuItemList NotationContextMenuModel::makePageItems()
 {
     MenuItemList items {
         makeMenuItem(OPEN_EDIT_STYLE_COMMAND),
-        makeMenuItem(OPEN_PAGE_SETTINGS_COMMAND),
-        makeMenuItem(LOAD_STYLE_COMMAND),
+        makeMenuItem(OpenPageSettingsCommand::id),
+        makeMenuItem(LoadStyleCommand::id),
     };
 
     return items;
@@ -150,15 +152,15 @@ MenuItemList NotationContextMenuModel::makeMeasureItems()
         items << makeMenuItem(OPEN_CUSTOMIZE_KIT_COMMAND);
     }
 
-    items << makeMenuItem(OPEN_STAFF_PROPERTIES_COMMAND);
+    items << makeMenuItem(OpenStaffPropertiesCommand::id);
     items << makeSeparator();
     items << makeMenu(TranslatableString("notation", "Insert measures"), makeInsertMeasuresItems());
-    if (projectSession()->currentNotation()->viewMode() == mu::notation::ViewMode::PAGE) {
+    if (mu::notation::fontdaw::isPagedViewMode(projectSession()->currentNotation()->viewMode())) { // FontDaw (FD-174)
         items << makeMenu(TranslatableString("notation", "Move measures"), makeMoveMeasureItems());
     }
     items << makeMenuItem(MAKE_INTO_SYSTEM_COMMAND);
     items << makeSeparator();
-    items << makeMenuItem(OPEN_MEASURE_PROPERTIES_COMMAND);
+    items << makeMenuItem(OpenMeasurePropertiesCommand::id);
 
     return items;
 }
@@ -167,7 +169,7 @@ MenuItemList NotationContextMenuModel::makeStaffTextItems()
 {
     MenuItemList items = makeElementItems();
     items << makeSeparator();
-    items << makeMenuItem(OPEN_STAFF_TEXT_PROPERTIES_COMMAND);
+    items << makeMenuItem(OpenStaffTextPropertiesCommand::id);
 
     return items;
 }
@@ -176,7 +178,7 @@ MenuItemList NotationContextMenuModel::makeSystemTextItems()
 {
     MenuItemList items = makeElementItems();
     items << makeSeparator();
-    items << makeMenuItem(OPEN_SYSTEM_TEXT_PROPERTIES_COMMAND);
+    items << makeMenuItem(OpenSystemTextPropertiesCommand::id);
 
     return items;
 }
@@ -194,7 +196,7 @@ MenuItemList NotationContextMenuModel::makeInstrumentNameItems()
 {
     MenuItemList items = makeElementItems();
     items << makeSeparator();
-    items << makeMenuItem(OPEN_STAFF_PROPERTIES_COMMAND);
+    items << makeMenuItem(OpenStaffPropertiesCommand::id);
 
     return items;
 }
@@ -217,7 +219,7 @@ MenuItemList NotationContextMenuModel::makeHarmonyItems()
         }
     }
 
-    items << makeMenuItem(OPEN_REALIZECHORDSYMBOLS_COMMAND);
+    items << makeMenuItem(OpenRealizeChordSymbolsCommand::id);
 
     return items;
 }
@@ -385,11 +387,11 @@ MenuItemList NotationContextMenuModel::makeHairpinItems()
 
     const engraving::Hairpin* h = toHairpinSegment(element)->hairpin();
 
-    MenuItem* snapPrev = makeMenuItem(TOGGLE_SNAP_TO_PREV_COMMAND);
+    MenuItem* snapPrev = makeMenuItem(ToggleSnapToPrevCommand::id);
     snapPrev->setChecked(h->snapToItemBefore());
     items << snapPrev;
 
-    MenuItem* snapNext = makeMenuItem(TOGGLE_SNAP_TO_NEXT_COMMAND);
+    MenuItem* snapNext = makeMenuItem(ToggleSnapToNextCommand::id);
     snapNext->setChecked(h->snapToItemAfter());
     items << snapNext;
 
@@ -409,7 +411,7 @@ MenuItemList NotationContextMenuModel::makeGradualTempoChangeItems()
 
     const engraving::GradualTempoChange* gtc = toGradualTempoChangeSegment(element)->tempoChange();
 
-    MenuItem* snapNext = makeMenuItem(TOGGLE_SNAP_TO_NEXT_COMMAND);
+    MenuItem* snapNext = makeMenuItem(ToggleSnapToNextCommand::id);
     snapNext->setChecked(gtc->snapToItemAfter());
     items << snapNext;
 

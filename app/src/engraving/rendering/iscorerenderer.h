@@ -124,6 +124,9 @@ public:
         // FontDaw (Batch 2 S4): called after a page's items, in the page's coordinates, inside its clip
         std::function<void(muse::draw::Painter* painter, const Page* page, const RectF& pageRect)> onPaintPageEnd;
         std::function<void()> onNewPage;
+        // FontDaw (FD-233): the area of a page, in its coordinates, that is drawn and clipped to, when
+        // it is more than the page (the Draft view's grown sheets); empty: the page's rectangle
+        std::function<RectF(const Page* page)> pageDrawArea;
     };
 
     virtual SizeF pageSizeInch(const Score* score) const = 0;

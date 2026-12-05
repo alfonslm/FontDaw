@@ -27,6 +27,8 @@
 #include "settings.h"
 
 #include "notationtypes.h"
+#include "fontdawinversionmigration.h" // FontDaw (FD-174)
+#include "fontdawinvertedimages.h"
 
 using namespace mu;
 using namespace mu::notation;
@@ -52,6 +54,8 @@ static const Settings::Key FOREGROUND_USE_COLOR(module_name, "ui/canvas/foregrou
 // TODO(5.0): replace "engraving" with module_name
 static const Settings::Key INVERT_SCORE_COLOR("engraving", "engraving/scoreColorInversion");
 static const Settings::Key ONLY_INVERT_IN_DARK_THEME(module_name, "ui/canvas/onlyInvertInDarkTheme");
+// FontDaw (FD-174): set once the inversion settings were migrated (fontdawinversionmigration.h)
+static const Settings::Key FONTDAW_INVERSION_MIGRATED(module_name, "ui/canvas/fontdawInversionSettingsMigrated");
 
 static const Settings::Key NOTE_INPUT_PREVIEW_COLOR(module_name, "ui/canvas/noteInputPreviewColor");
 
@@ -145,6 +149,7 @@ void NotationConfiguration::init()
                 m_foregroundChanged.notify();
                 m_notationColorChanged.notify();
             }
+            releaseInvertedImagesIfNotInverted(); // FontDaw (FD-174)
         });
     }
 
@@ -188,20 +193,26 @@ void NotationConfiguration::init()
         m_foregroundChanged.notify();
     });
 
-    settings()->setDefaultValue(INVERT_SCORE_COLOR, Val(false));
+    // FontDaw (FD-174): inversion on, in the dark theme only, by default (upstream: both off), so every
+    // view but Page view follows the app's theme; a value the user set is kept
+    fontdaw::migrateInversionSettings(settings(), { INVERT_SCORE_COLOR, ONLY_INVERT_IN_DARK_THEME, FONTDAW_INVERSION_MIGRATED });
+    fontdaw::keepInversionMigrationMarker(settings(), FONTDAW_INVERSION_MIGRATED);
+    settings()->setDefaultValue(INVERT_SCORE_COLOR, Val(true));
     settings()->valueChanged(INVERT_SCORE_COLOR).onReceive(nullptr, [this](const Val&) {
         m_scoreInversionChanged.notify();
         m_foregroundChanged.notify();
         m_notationColorChanged.notify();
+        releaseInvertedImagesIfNotInverted(); // FontDaw (FD-174)
     });
 
-    settings()->setDefaultValue(ONLY_INVERT_IN_DARK_THEME, Val(false));
+    settings()->setDefaultValue(ONLY_INVERT_IN_DARK_THEME, Val(true)); // FontDaw (FD-174)
     settings()->valueChanged(ONLY_INVERT_IN_DARK_THEME).onReceive(nullptr, [this](const Val&) {
         m_isOnlyInvertInDarkThemeChanged.notify();
         if (scoreInversionEnabled()) {
             m_foregroundChanged.notify();
             m_notationColorChanged.notify();
         }
+        releaseInvertedImagesIfNotInverted(); // FontDaw (FD-174)
     });
 
     settings()->setDefaultValue(NOTE_INPUT_PREVIEW_COLOR, Val(selectionColor()));
@@ -484,6 +495,12 @@ muse::async::Notification NotationConfiguration::backgroundChanged() const
     return m_backgroundChanged;
 }
 
+// FontDaw (FD-174): the page colour for the Page view, which is always paper
+QColor NotationConfiguration::paperColor() const
+{
+    return settings()->value(FOREGROUND_COLOR).toQColor();
+}
+
 QColor NotationConfiguration::foregroundColor() const
 {
     if (shouldInvertScore()) {
@@ -558,6 +575,14 @@ muse::async::Notification NotationConfiguration::foregroundChanged() const
 muse::io::path_t NotationConfiguration::wallpapersDefaultDirPath() const
 {
     return globalConfiguration()->appDataPath() + "/wallpapers";
+}
+
+// FontDaw (FD-174): the inverted images are of no use while the score is not inverted
+void NotationConfiguration::releaseInvertedImagesIfNotInverted() const
+{
+    if (!shouldInvertScore()) {
+        fontdaw::InvertedImages::instance().releaseAll();
+    }
 }
 
 bool NotationConfiguration::shouldInvertScore() const

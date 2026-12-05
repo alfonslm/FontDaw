@@ -49,6 +49,7 @@ public:
 
     muse::async::Notification backgroundChanged() const override;
 
+    QColor paperColor() const override; // FontDaw (FD-174)
     QColor foregroundColor() const override;
     void setForegroundColor(const QColor& color)  override;
 

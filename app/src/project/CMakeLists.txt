@@ -65,6 +65,8 @@ target_sources(project PRIVATE
     internal/iprojectmigrator.h
     internal/notationproject.cpp
     internal/notationproject.h
+    internal/safefilereplace.cpp # FontDaw (FD-213)
+    internal/safefilereplace.h
     internal/projectcreator.cpp
     internal/projectcreator.h
     internal/projectaudiosettings.cpp
@@ -90,6 +92,8 @@ target_sources(project PRIVATE
     internal/projectconfiguration.h
     internal/exporttype.cpp
     internal/exporttype.h
+    internal/exportclipwarning.cpp
+    internal/exportclipwarning.h
     internal/exportprojectscenario.cpp
     internal/exportprojectscenario.h
     iopenprojectscenario.h

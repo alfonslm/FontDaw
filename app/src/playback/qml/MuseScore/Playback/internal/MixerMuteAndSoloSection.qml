@@ -42,7 +42,12 @@ MixerPanelSection {
         property string accessibleName: (Boolean(root.needReadChannelName) ? channelItem.title + " " : "") + root.headerTitle
 
         Row {
+            id: buttonsRow
+
             anchors.horizontalCenter: parent.horizontalCenter
+
+            //! FontDaw (FD-216): the master has no mute or solo; its Mixing / Mastering toggle takes this row
+            visible: content.channelItem.type !== MixerChannelItem.Master
 
             spacing: 6
 
@@ -98,6 +103,38 @@ MixerPanelSection {
                 onToggled: {
                     content.channelItem.solo = !content.channelItem.solo
                 }
+            }
+        }
+
+        //! FontDaw (FD-216): the master's Mixing / Mastering mode, in place of mute and solo. The short labels
+        //! fit the strip at the default font ("Mastering" does not); the tooltips give the full words.
+        FlatRadioButtonList {
+            id: masteringModeButtons
+
+            anchors.horizontalCenter: parent.horizontalCenter
+
+            visible: content.channelItem.type === MixerChannelItem.Master
+            width: root.channelItemWidth - 8
+            height: 20
+
+            currentValue: content.channelItem.masteringMode
+            accessibleName: content.accessibleName
+
+            model: [
+                //: Short for "Mixing", the master's mode in which nothing clips
+                { text: qsTrc("playback", "Mix"), title: qsTrc("playback", "Mixing"), value: false,
+                  description: qsTrc("playback", "The master is 32-bit float: nothing clips here.") },
+                //: Short for "Mastering", the master's mode in which it clips at 0 dB
+                { text: qsTrc("playback", "Master"), title: qsTrc("playback", "Mastering"), value: true,
+                  description: qsTrc("playback", "The master is 32-bit integer: anything above 0 dB is clipped, as in a fixed-point export.") }
+            ]
+
+            navigationPanel: content.channelItem.panel
+            navigationNamePrefix: "MasteringMode_"
+            navigationRowStart: root.navigationRowStart
+
+            onToggled: function(newValue) {
+                content.channelItem.masteringMode = newValue
             }
         }
     }

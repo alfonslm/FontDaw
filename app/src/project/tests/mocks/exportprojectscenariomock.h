@@ -32,13 +32,13 @@ class ExportProjectScenarioMock : public IExportProjectScenario
 public:
     MOCK_METHOD(std::vector<INotationWriter::UnitType>, supportedUnitTypes, (const ExportType& exportType), (const, override));
 
-    MOCK_METHOD(muse::RetVal<muse::io::path_t>, askExportPath,
+    MOCK_METHOD(muse::async::Promise<muse::io::path_t>, askExportPath,
                 (const notation::INotationPtrList& notations, const ExportType& exportType, INotationWriter::UnitType unitType,
-                 muse::io::path_t defaultPath), (const, override));
+                 muse::io::path_t defaultPath, bool withMidiTempoMap), (const, override));
 
     MOCK_METHOD(muse::async::Promise<muse::Ret>, exportScores,
                 (notation::INotationPtrList notations, const muse::io::path_t destinationPath, INotationWriter::UnitType unitType,
-                 bool openDestinationFolderOnExport), (const, override));
+                 bool openDestinationFolderOnExport, bool askAboutClipping, bool withMidiTempoMap), (const, override));
 
     MOCK_METHOD(const ExportInfo&, exportInfo, (), (const, override));
     MOCK_METHOD(void, setExportInfo, (const ExportInfo& exportInfo), (override));

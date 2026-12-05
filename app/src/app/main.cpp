@@ -29,6 +29,7 @@
 
 #include "appfactory.h"
 #include "internal/commandlineparser.h"
+#include "internal/fontdawsettingscarryover.h" // FontDaw (FD-241)
 #include "global/iapplication.h"
 
 #include "muse_framework_config.h"
@@ -57,9 +58,25 @@ static void crashCallback(int signum)
         signame = "SIGSEGV";
         sigdescript =  "Invalid memory reference";
         break;
+    // FontDaw (FD-225): SIGFPE is handled too, so name it
+    case SIGFPE:
+        signame = "SIGFPE";
+        sigdescript = "Erroneous arithmetic operation";
+        break;
     }
+
+    // FontDaw (FD-225): restore the default action before anything else, so that a second fault
+    // (in the logging below, or on another thread) ends the process instead of re-entering here.
+    signal(signum, SIG_DFL);
+
     LOGE() << "Oops! Application crashed with signal: [" << signum << "] " << signame << "-" << sigdescript;
-    exit(EXIT_FAILURE);
+
+    // FontDaw (FD-225): re-raise instead of exit(). exit() ran the static destructors and atexit
+    // handlers while the other threads (audio, plug-ins) kept running, so plug-ins crashed in the
+    // teardown, and the system's crash report showed that abort instead of the original fault.
+    // With the default action the process ends with the original signal and the report shows
+    // the faulting thread.
+    raise(signum);
 }
 
 #endif
@@ -187,6 +204,15 @@ int main(int argc, char** argv)
     opt->runMode = IApplication::RunMode::GuiApp;
 #endif
 
+    // FontDaw (FD-241): a stable build (app name "FontDaw") takes over the Development build's
+    // settings and app data once, on its first start. Never overwrites, never fails the start.
+    SettingsCarryOverReport settingsCarryOver;
+#if !defined(MUSE_APP_UNSTABLE) && !defined(WIN_PORTABLE)
+    if (opt->runMode != IApplication::RunMode::AudioPluginRegistration && !opt->global.userDataDir.has_value()) {
+        settingsCarryOver = carryOverSettings(developmentToStableLocations(MUSE_APP_NAME_MACHINE_READABLE "Development"));
+    }
+#endif
+
     // ====================================================
     // Setup application
     // ====================================================
@@ -196,15 +222,32 @@ int main(int argc, char** argv)
     // All subsequent initialization steps will be executed as events in the event loop.
 
     std::shared_ptr<muse::IApplication> app;
-    QMetaObject::invokeMethod(qapp, [qapp, &app, &opt]() {
+    QMetaObject::invokeMethod(qapp, [qapp, &app, &opt, &settingsCarryOver]() {
         AppFactory f;
         app = f.newApp(opt);
         IF_ASSERT_FAILED(app) {
             return;
         }
         app->showSplash();
-        QMetaObject::invokeMethod(qapp, [qapp, &app]() {
+        QMetaObject::invokeMethod(qapp, [qapp, &app, &settingsCarryOver]() {
             app->setup();
+
+            // FontDaw (FD-241): logged here, once the log file is open
+            if (settingsCarryOver.outcome != SettingsCarryOverReport::Outcome::NotApplicable
+                && settingsCarryOver.outcome != SettingsCarryOverReport::Outcome::AlreadyDone) {
+                LOGI() << "Settings carry-over from the Development build: " << settingsCarryOver.outcomeName().toStdString()
+                       << "; settings keys copied " << settingsCarryOver.settingsKeysCopied
+                       << ", kept " << settingsCarryOver.settingsKeysKept
+                       << "; files copied " << settingsCarryOver.filesCopied
+                       << ", kept " << settingsCarryOver.filesKept
+                       << "; user files copied " << settingsCarryOver.userFilesCopied
+                       << "; folder settings set to the Development folder: "
+                       << settingsCarryOver.pointedToDevelopment.join(", ").toStdString()
+                       << "; not copied: " << settingsCarryOver.skipped.join(", ").toStdString();
+            }
+            for (const QString& w : settingsCarryOver.warnings) {
+                LOGW() << "Settings carry-over: " << w.toStdString();
+            }
             QMetaObject::invokeMethod(qapp, [&app]() {
                 app->setupNewContext();
 

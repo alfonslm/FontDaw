@@ -177,7 +177,8 @@ void SplitJoinMeasure::splitMeasure(Transaction& tx, MasterScore* masterScore, c
         if (staff->isStaffTypeStartFrom(stick)) {
             StaffTypeChange* stc = Factory::createStaffTypeChange(m1);
             stc->setTrack(staffIdx * VOICES);
-            masterScore->addElement(stc);
+            // FontDaw (FD-228): with undo, so that undo and redo don't move bars that already hold it
+            masterScore->undoAddElement(stc);
         }
     }
 }
@@ -249,7 +250,9 @@ void SplitJoinMeasure::joinMeasures(Transaction& tx, MasterScore* masterScore, c
     }
 
     MeasureBase* next = m2->next();
-    masterScore->deleteMeasures(m1, m2, true);
+    // FontDaw (FD-228): keep staff type changes where they are; the joined bar has the same length as
+    // the bars it replaces, so later entries must not move (moving them shifted them by its length)
+    masterScore->deleteMeasures(m1, m2, true, /*moveStaffTypeChanges*/ false);
 
     Score::InsertMeasureOptions options;
     options.createMeasureRests = true;
@@ -270,7 +273,7 @@ void SplitJoinMeasure::joinMeasures(Transaction& tx, MasterScore* masterScore, c
         if (staff->isStaffTypeStartFrom(tick1)) {
             StaffTypeChange* stc = engraving::Factory::createStaffTypeChange(joinedMeasure);
             stc->setTrack(staffIdx * VOICES);
-            masterScore->addElement(stc);
+            masterScore->undoAddElement(stc); // FontDaw (FD-228): with undo, as in splitMeasure
         }
     }
 

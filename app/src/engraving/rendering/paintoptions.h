@@ -24,8 +24,13 @@
 
 #include "types/color.h"
 
+namespace muse::draw {
+class Painter;
+}
+
 namespace mu::engraving {
 class EngravingItem;
+class Image;
 }
 
 namespace mu::engraving::rendering {
@@ -38,5 +43,13 @@ struct PaintOptions
     bool ignoreDisplayedDefaultColor = false;
 
     std::function<muse::Color(const EngravingItem* item, muse::Color defaultColor)> overrideItemColor;
+
+    // FontDaw (FD-174): the lightness inversion of the dark theme. Set by NotationPainting on screen
+    // paths only, empty everywhere else; both matter only when invertColors is true.
+    // invertUserColor replaces Color::inverted() for colours a user gave to elements, frame and
+    // background colours of text; drawInvertedImage draws an image inverted and returns true, or
+    // returns false to let the image be drawn as usual.
+    std::function<muse::Color(const muse::Color&)> invertUserColor;
+    std::function<bool(const Image* image, muse::draw::Painter* painter)> drawInvertedImage;
 };
 }

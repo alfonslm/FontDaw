@@ -100,6 +100,7 @@ public:
 
     Q_INVOKABLE void load();
     Q_INVOKABLE void toggleStaveSharing(bool on);
+    Q_INVOKABLE void ungroupSharedGroup(const QString& sharedPartId);
     Q_INVOKABLE void toggleHideEmptyStaves(bool on);
     Q_INVOKABLE void setLayoutPanelVisible(bool visible);
     Q_INVOKABLE void selectRow(const QModelIndex& rowIndex);
@@ -131,6 +132,7 @@ signals:
     void selectedItemsTypeChanged(int type);
     void isStaveSharingEnabledChanged(bool enabled);
     void isHideEmptyStavesEnabledChanged(bool enabled);
+    void sharedGroupEnabledChanged();
     void scoreChanged();
 
 private slots:
@@ -142,6 +144,7 @@ private slots:
     void updateIsAddingSystemMarkingsAvailable();
     void updateIsStaveSharingEnabled();
     void updateIsHideEmptyStavesEnabled();
+    void updateSharedGroupRoles();
 
 private:
     void classBegin() override;
@@ -183,7 +186,7 @@ private:
     void setItemsSelected(const QModelIndexList& indexes, bool selected);
 
     bool needWarnOnRemoveRows(int row, int count);
-    bool warnAboutRemovingInstrumentsIfNecessary(int count);
+    muse::async::Promise<bool> askAboutRemovingInstruments(int count);
 
     AbstractLayoutPanelTreeItem* buildSharedPartItem(const notation::Part* part);
     AbstractLayoutPanelTreeItem* buildMasterPartItem(const notation::Part* masterPart);

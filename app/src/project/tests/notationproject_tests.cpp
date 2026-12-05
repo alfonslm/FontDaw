@@ -22,6 +22,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <stdexcept>
 
 #include <QTemporaryDir>
 
@@ -29,6 +30,9 @@
 
 #include "notation/imasternotation.h"
 #include "notation/inotationsolomutestate.h"
+#include "notation/inotationviewstate.h"
+#include "notation/iexcerptnotation.h"
+#include "project/types/projectcreateoptions.h"
 
 #include "project/internal/notationproject.h"
 
@@ -113,6 +117,11 @@ TEST_F(Project_NotationProjectTests, OpeningAProjectWithoutStoredSettingsLeavesI
 TEST_F(Project_NotationProjectTests, AProjectWithStoredSettingsOpenedUnchangedLeavesItSaved)
 {
     std::shared_ptr<NotationProject> project = open("with_stored_settings.mscz", /*disablePlayback*/ false);
+
+    //! NOTE The stored tracks were read (the file holds each instrument's sound and mixer settings)
+    const mu::engraving::InstrumentTrackId flute { muse::ID(1), u"flute" };
+    ASSERT_TRUE(project->audioSettings()->trackHasExistingOutputParams(flute));
+    EXPECT_EQ(project->audioSettings()->trackInputParams(flute).resourceMeta.id, "MS Basic");
 
     EXPECT_FALSE(project->isNeedSave());
 }
@@ -249,4 +258,172 @@ TEST_F(Project_NotationProjectTests, TheRuleTellsANewerFontDaw)
     EXPECT_FALSE(NotationProject::isSavedByNewerFontDaw(500, u"0.2.0", muse::Version(0, 2, 3))); // older patch
     EXPECT_FALSE(NotationProject::isSavedByNewerFontDaw(460, u"4.6.3", app));
     EXPECT_FALSE(NotationProject::isSavedByNewerFontDaw(500, u"", app));
+}
+
+namespace {
+std::string readFileBytes(const muse::io::path_t& path)
+{
+    std::ifstream in(path.toStdString(), std::ios::binary);
+    return std::string(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+}
+}
+
+// FontDaw (FD-213): when the temporary file cannot be written, the previous file stays as it was
+TEST_F(Project_NotationProjectTests, ASaveThatCannotWriteKeepsThePreviousFile)
+{
+    std::shared_ptr<NotationProject> project = open("saved_by_fontdaw.mscx");
+
+    QTemporaryDir dir;
+    ASSERT_TRUE(dir.isValid());
+    const muse::io::path_t target = muse::io::path_t(dir.path()).appendingComponent("target.mscz");
+    ASSERT_TRUE(project->save(target, SaveMode::SaveAs));
+    const std::string before = readFileBytes(target);
+    ASSERT_FALSE(before.empty());
+
+    // A directory where the temporary file goes (tests run as root, so permissions would not stop a write)
+    const std::filesystem::path blocker = std::filesystem::path(target.toStdString() + "_saving");
+    std::filesystem::create_directory(blocker);
+    std::ofstream(blocker / "inner") << "x";
+
+    EXPECT_FALSE(project->save(target, SaveMode::Save));
+    EXPECT_EQ(before, readFileBytes(target));
+}
+
+// FontDaw (FD-213): an exception while saving is an error, not a crash, and the file is not touched
+TEST_F(Project_NotationProjectTests, AnExceptionDuringSaveGivesAnErrorAndKeepsThePreviousFile)
+{
+    std::shared_ptr<NotationProject> project = open("saved_by_fontdaw.mscx");
+
+    QTemporaryDir dir;
+    ASSERT_TRUE(dir.isValid());
+    const muse::io::path_t target = muse::io::path_t(dir.path()).appendingComponent("target.mscz");
+    ASSERT_TRUE(project->save(target, SaveMode::SaveAs));
+    const std::string before = readFileBytes(target);
+    ASSERT_FALSE(before.empty());
+
+    ON_CALL(*m_configuration, createBackupBeforeSaving()).WillByDefault(Throw(std::runtime_error("boom")));
+
+    const Ret ret = project->save(target, SaveMode::Save, true);
+    EXPECT_FALSE(ret);
+    EXPECT_EQ(ret.code(), int(Ret::Code::InternalError));
+    EXPECT_NE(ret.text().find("boom"), std::string::npos);
+    EXPECT_EQ(before, readFileBytes(target));
+}
+
+// FontDaw (FD-213): an exception after the temporary file is written (here: while making the backup)
+// leaves neither the temporary file nor a changed target
+TEST_F(Project_NotationProjectTests, AnExceptionAfterTheFileIsWrittenLeavesNoTemporaryFileAndKeepsThePreviousFile)
+{
+    std::shared_ptr<NotationProject> project = open("saved_by_fontdaw.mscx");
+
+    QTemporaryDir dir;
+    ASSERT_TRUE(dir.isValid());
+    const muse::io::path_t target = muse::io::path_t(dir.path()).appendingComponent("target.mscz");
+    ASSERT_TRUE(project->save(target, SaveMode::SaveAs));
+    const std::string before = readFileBytes(target);
+    ASSERT_FALSE(before.empty());
+
+    ON_CALL(*m_configuration, createBackupBeforeSaving()).WillByDefault(Return(true));
+    ON_CALL(*m_configuration, projectBackupPath(_)).WillByDefault(Throw(std::runtime_error("backup boom")));
+
+    const Ret ret = project->save(target, SaveMode::Save, true);
+    EXPECT_FALSE(ret);
+    EXPECT_EQ(ret.code(), int(Ret::Code::InternalError));
+    EXPECT_NE(ret.text().find("backup boom"), std::string::npos);
+    EXPECT_NE(ret.text().find("not changed"), std::string::npos);
+    EXPECT_EQ(before, readFileBytes(target));
+    EXPECT_FALSE(std::filesystem::exists(target.toStdString() + "_saving"));
+}
+
+// FontDaw (FD-213): an exception after the replace says the file was saved
+TEST_F(Project_NotationProjectTests, AnExceptionAfterTheReplaceSaysTheFileWasSaved)
+{
+    std::shared_ptr<NotationProject> project = open("saved_by_fontdaw.mscx");
+
+    QTemporaryDir dir;
+    ASSERT_TRUE(dir.isValid());
+    const muse::io::path_t target = muse::io::path_t(dir.path()).appendingComponent("target.mscz");
+    ASSERT_TRUE(project->save(target, SaveMode::SaveAs));
+    const std::string before = readFileBytes(target);
+
+    struct Receiver : public muse::async::Asyncable {} receiver;
+    project->saveComplited().onReceive(&receiver, [](const muse::io::path_t&, SaveMode) {
+        throw std::runtime_error("after boom");
+    });
+
+    const Ret ret = project->save(target, SaveMode::Save, false);
+    EXPECT_FALSE(ret);
+    EXPECT_EQ(ret.code(), int(Ret::Code::InternalError));
+    EXPECT_NE(ret.text().find("was saved"), std::string::npos);
+    EXPECT_NE(ret.text().find("after boom"), std::string::npos);
+    EXPECT_EQ(std::string::npos, ret.text().find("not changed"));
+    EXPECT_FALSE(readFileBytes(target).empty());
+    EXPECT_FALSE(std::filesystem::exists(target.toStdString() + "_saving"));
+    project->saveComplited().disconnect(&receiver);
+}
+
+// FontDaw (FD-213): a save replaces the previous file and leaves no temporary file behind
+TEST_F(Project_NotationProjectTests, SavingReplacesThePreviousFileAndLeavesNoTemporaryFile)
+{
+    std::shared_ptr<NotationProject> project = open("saved_by_fontdaw.mscx");
+
+    QTemporaryDir dir;
+    ASSERT_TRUE(dir.isValid());
+    const muse::io::path_t target = muse::io::path_t(dir.path()).appendingComponent("target.mscz");
+    ASSERT_TRUE(project->save(target, SaveMode::SaveAs));
+
+    EXPECT_TRUE(project->save(target, SaveMode::Save));
+    EXPECT_TRUE(std::filesystem::exists(target.toStdString()));
+    EXPECT_FALSE(std::filesystem::exists(target.toStdString() + "_saving"));
+}
+
+// FontDaw (FD-174): the view a score opens in. The one saved in it; where none is saved, the main
+// score of a new score, an imported file or a MuseScore 3 or older file opens in Continuous view
+// (horizontal), and parts and scores from a template open in Page view.
+// saved in Continuous view (vertical), which is neither default
+TEST_F(Project_NotationProjectTests, ASavedScoreOpensInItsSavedView)
+{
+    std::shared_ptr<NotationProject> project = open("saved_in_continuous_view.mscz");
+    EXPECT_EQ(project->masterNotation()->notation()->viewState()->viewMode(), mu::notation::ViewMode::SYSTEM);
+}
+
+TEST_F(Project_NotationProjectTests, AScoreSavedWithoutAViewOpensInPageView)
+{
+    std::shared_ptr<NotationProject> project = open("without_stored_settings.mscx");
+    EXPECT_EQ(project->masterNotation()->notation()->viewState()->viewMode(), mu::notation::ViewMode::PAGE);
+}
+
+TEST_F(Project_NotationProjectTests, AMuseScore3FileOpensInContinuousViewAndItsPartsInPageView)
+{
+    std::shared_ptr<NotationProject> project = open("musescore3_with_part.mscx");
+    EXPECT_EQ(project->masterNotation()->notation()->viewState()->viewMode(), mu::notation::ViewMode::LINE);
+
+    const mu::notation::ExcerptNotationList excerpts = project->masterNotation()->excerpts();
+    ASSERT_FALSE(excerpts.empty());
+    for (const mu::notation::IExcerptNotationPtr& excerpt : excerpts) {
+        EXPECT_EQ(excerpt->notation()->viewState()->viewMode(), mu::notation::ViewMode::PAGE);
+    }
+}
+
+TEST_F(Project_NotationProjectTests, AScoreFromATemplateWithoutAViewOpensInPageView)
+{
+    auto project = std::make_shared<NotationProject>(m_ctx);
+    ProjectCreateOptions options;
+    options.title = "From a template";
+    options.templatePath = dataPath("without_stored_settings.mscx");
+    options.scoreOptions.totalMeasures = 4;
+    options.scoreOptions.globalTimesig = mu::engraving::Fraction(4, 4);
+    ASSERT_TRUE(project->createNew(options));
+    EXPECT_EQ(project->masterNotation()->notation()->viewState()->viewMode(), mu::notation::ViewMode::PAGE);
+}
+
+TEST_F(Project_NotationProjectTests, ANewScoreOpensInContinuousView)
+{
+    auto project = std::make_shared<NotationProject>(m_ctx);
+    ProjectCreateOptions options;
+    options.title = "New";
+    options.scoreOptions.totalMeasures = 4;
+    options.scoreOptions.globalTimesig = mu::engraving::Fraction(4, 4);
+    ASSERT_TRUE(project->createNew(options));
+    EXPECT_EQ(project->masterNotation()->notation()->viewState()->viewMode(), mu::notation::ViewMode::LINE);
 }

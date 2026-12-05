@@ -51,6 +51,9 @@ public:
     //! NOTE See IAudioExportConfiguration::setIdleUntilFirstNote()
     void setIdleUntilFirstNote(bool enabled) override;
 
+    bool warnWhenClipping() const override;
+    void setWarnWhenClipping(bool enabled) override;
+
     muse::audio::AudioSampleFormat exportWavSampleFormat() const override;
     void setExportWavSampleFormat(muse::audio::AudioSampleFormat format) override;
 
