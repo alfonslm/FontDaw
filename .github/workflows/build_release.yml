@@ -25,7 +25,7 @@ on:
     inputs:
       tag:
         description: 'Release tag to create or update, for example v0.1.1-public-rc1'
-        default: 'v0.1.1-public-rc1'
+        default: 'v0.1.2-public-rc1'
         required: true
       label:
         description: 'Version label shown in About, for example "Public RC1"'
@@ -33,7 +33,7 @@ on:
         required: true
       title:
         description: 'Release title'
-        default: 'FontDaw 0.1.1 Public RC1'
+        default: 'FontDaw 0.1.2 Public RC1'
         required: true
       macos_runner:
         description: 'macOS runner image (macos-15 if macos-26 gets no runner; the icon needs Xcode 26 or later)'
@@ -196,7 +196,7 @@ jobs:
       run: bash ./tools/translations/run_lupdate.sh
 
     - name: Build
-      run: bash ./buildscripts/ci/macos/build.sh -n "${BUILD_NUMBER}" --dockwidgets_v2 ON --archs "arm64"
+      run: bash ./buildscripts/ci/macos/build.sh -n "${BUILD_NUMBER}" --archs "arm64"
 
     - name: Show ccache stats
       run: ccache -sv
@@ -304,7 +304,7 @@ jobs:
       run: bash ./tools/translations/run_lupdate.sh
 
     - name: Build
-      run: bash ./buildscripts/ci/linux/build.sh -n "${BUILD_NUMBER}" --arch x86_64 --build-pipewire --dockwidgets_v2 ON
+      run: bash ./buildscripts/ci/linux/build.sh -n "${BUILD_NUMBER}" --arch x86_64 --build-pipewire
 
     - name: Package
       run: |
@@ -395,7 +395,7 @@ jobs:
 
     - name: Build
       shell: cmd
-      run: buildscripts\ci\windows\build.bat -n %BUILD_NUMBER% --dockwidgets_v2 ON
+      run: buildscripts\ci\windows\build.bat -n %BUILD_NUMBER%
 
     - name: Package as .zip
       run: |
@@ -421,15 +421,22 @@ jobs:
 
     # The installer (WiX, as in the source's own Windows build) is optional: if it fails, the
     # release has the .zip only. It is built from the same binaries the smoke test ran, unsigned.
+    # WiX is pinned to 3.14.1, the WiX 3 the source's CPack packaging expects; a WiX already on the
+    # runner is used only if it is that version, so a new package cannot change the installer.
     - name: Package installer (.msi, unsigned)
       id: msi
       continue-on-error: true
       shell: cmd
       run: |
-        IF "%WIX%" == "" (
-          choco install -y wixtoolset
+        SET "WIX_OK="
+        IF NOT "%WIX%" == "" IF EXIST "%WIX%bin\candle.exe" (
+          "%WIX%bin\candle.exe" -? | findstr /C:"version 3.14.1." >NUL && SET "WIX_OK=1"
+        )
+        IF NOT DEFINED WIX_OK (
+          choco install -y --no-progress wixtoolset --version 3.14.1 || EXIT /b 1
           SET "WIX=C:\Program Files (x86)\WiX Toolset v3.14\"
         )
+        "%WIX%bin\candle.exe" -? | findstr /C:"version 3.14.1." || (ECHO WiX 3.14.1 not found & EXIT /b 1)
         CALL buildscripts\ci\windows\package.bat
         IF ERRORLEVEL 1 EXIT /b 1
         FOR /F "usebackq delims=" %%i IN ("build.artifacts\env\artifact_name.env") DO SET "MSI=%%i"
@@ -502,6 +509,17 @@ jobs:
         set -euo pipefail
         NOTES=".github/release-notes/${RELEASE_TAG}.md"
         if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+          # A re-run onto an existing release: first remove every asset this run did not build (a
+          # platform that failed this time), so the release never mixes builds of different runs;
+          # then replace the rest.
+          gh release view "$RELEASE_TAG" --json assets --jq '.assets[].name' > existing-assets.txt
+          while IFS= read -r ASSET; do
+            [ -n "$ASSET" ] || continue
+            if [ ! -f "release/$ASSET" ]; then
+              echo "Removing $ASSET (not built by this run)"
+              gh release delete-asset "$RELEASE_TAG" "$ASSET" --yes
+            fi
+          done < existing-assets.txt
           gh release upload "$RELEASE_TAG" release/* --clobber
           gh release edit "$RELEASE_TAG" --title "$RELEASE_TITLE" --notes-file "$NOTES" --prerelease
         else
