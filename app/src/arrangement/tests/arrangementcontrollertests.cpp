@@ -274,7 +274,9 @@ protected:
 
     void TearDown() override
     {
-        m_controller->deinit();
+        if (m_controller) {
+            m_controller->deinit();
+        }
         m_controller = nullptr;
         m_arrangementUndo = nullptr;
         m_arrangement = nullptr;
@@ -515,6 +517,7 @@ TEST_F(Arrangement_ControllerTests, AddsTheFileToTheEngineWhenPlaybackIsReady)
     // A recording starts with its aux sends in place and nothing sent to them
     ASSERT_EQ(m_addCalls[0].params.auxSends.size(), static_cast<size_t>(mu::playback::AUX_CHANNEL_NUM));
     EXPECT_FLOAT_EQ(m_addCalls[0].params.auxSends[0].signalAmount, 0.f);
+    EXPECT_FALSE(m_addCalls[0].params.auxSends[0].active);
 
     // Not there for the mixer or the export until the engine has answered
     EXPECT_FALSE(m_controller->isLoaded());
@@ -583,6 +586,34 @@ TEST_F(Arrangement_ControllerTests, DeviceStaysAliveUntilTheEngineAnswers)
     EXPECT_TRUE(device->isOpen());
     EXPECT_GT(device->size(), 0);
     EXPECT_NE(device->readData(), nullptr);
+}
+
+// FD-123: a window closed (or a command-line export ended) while the engine was still decoding
+TEST_F(Arrangement_ControllerTests, DeviceOutlivesTheControllerUntilTheEngineAnswers)
+{
+    setPlaybackInited(true);
+    addWholeFileTrack();
+    ASSERT_EQ(m_addCalls.size(), 1u);
+    ASSERT_EQ(m_addCalls[0].sources.size(), 1u);
+    io::IODevice* device = reinterpret_cast<io::IODevice*>(m_addCalls[0].sources[0].device);
+    ASSERT_NE(device, nullptr);
+
+    // The request is not answered; the window's context goes away, controller and all
+    m_controller->deinit();
+    m_controller = nullptr;
+    m_arrangementUndo = nullptr;
+    m_arrangement = nullptr;
+    m_store = nullptr;
+    pump();
+
+    // The engine thread may still be reading: the device and its data must still be there
+    EXPECT_TRUE(device->isOpen());
+    ASSERT_TRUE(device->seek(0));
+    EXPECT_EQ(ByteArray(device->readData(), device->size()), m_wav);
+
+    // The answer releases it, with nobody left to take the track
+    resolveAdd(0, 42);
+    EXPECT_TRUE(m_addedSignals.empty());
 }
 
 TEST_F(Arrangement_ControllerTests, TracksComeBackWhenTheSequenceIsSetUpAgain)
@@ -1254,7 +1285,7 @@ public:
     bool canRedo() const override { return false; }
     void redo(engraving::EditData*) override {}
     void undoRedoToIndex(size_t, engraving::EditData*) override {}
-    void transaction(const TranslatableString&, std::function<void(engraving::Transaction&)>) override {}
+    Ret transaction(const TranslatableString&, std::function<void(engraving::Transaction&)>) override { return make_ok(); }
     void prepareChanges(const TranslatableString& name) override { m_score->startCmd(name); ++prepared; }
     void rollbackChanges() override { m_score->endCmd(true); }
     void commitChanges() override { m_score->endCmd(); ++committed; }

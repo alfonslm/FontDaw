@@ -47,6 +47,10 @@ public:
     virtual muse::SizeF pageSizeInch() const = 0;
     virtual muse::SizeF pageSizeInch(const Options& opt) const = 0;
 
+    // FontDaw (FD-233): the Draft view's scroll range, the union of its sheets in canvas
+    // coordinates (fontdawdraftsheets.h); computed once per layout
+    virtual muse::RectF draftContentRect() const = 0;
+
     virtual void paintView(muse::draw::Painter* painter, const muse::RectF& frameRect, bool isPrinting, bool isAutomation) = 0;
     virtual void paintPdf(muse::draw::Painter* painter, const Options& opt) = 0;
     virtual void paintPrint(muse::draw::Painter* painter, const Options& opt) = 0;

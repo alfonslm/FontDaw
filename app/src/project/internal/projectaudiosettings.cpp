@@ -21,6 +21,7 @@
  */
 #include "projectaudiosettings.h"
 
+#include <chrono>
 #include <map>
 #include <QJsonDocument>
 #include <QJsonArray>
@@ -31,6 +32,8 @@
 
 #include "audio/common/audioutils.h"
 #include "vst/vstpluginattrs.h"
+
+#include "log.h"
 
 using namespace mu::project;
 using namespace muse;
@@ -321,6 +324,9 @@ Ret ProjectAudioSettings::read(const engraving::MscReader& reader)
 
 Ret ProjectAudioSettings::write(engraving::MscWriter& writer, notation::INotationSoloMuteStatePtr masterSoloMuteStatePtr)
 {
+    // FontDaw (FD-213): time and size of the settings go to the log
+    const auto timingStart = std::chrono::steady_clock::now();
+
     QJsonObject rootObj;
     rootObj["master"] = outputParamsToJson(m_masterOutputParams);
 
@@ -350,6 +356,42 @@ Ret ProjectAudioSettings::write(engraving::MscWriter& writer, notation::INotatio
     QByteArray json = QJsonDocument(rootObj).toJson();
     writer.writeAudioSettingsJsonFile(ByteArray::fromQByteArrayNoCopy(json));
 
+    const auto elapsedMs = std::chrono::duration_cast<std::chrono::milliseconds>(
+        std::chrono::steady_clock::now() - timingStart).count();
+
+    // FontDaw (FD-213): the plug-in states are not read from the plug-ins at save. They are the copies
+    // held here since the plug-in last reported a change.
+    size_t stateCount = 0;
+    size_t stateBytes = 0;
+    auto countConfig = [&](const AudioUnitConfig& config) {
+        if (config.empty()) {
+            return;
+        }
+        ++stateCount;
+        for (const auto& pair : config) {
+            stateBytes += pair.second.size();
+        }
+    };
+    auto countOutput = [&](const AudioOutputParams& params) {
+        for (const auto& pair : params.fxChain) {
+            countConfig(pair.second.configuration);
+        }
+    };
+
+    countOutput(m_masterOutputParams);
+    for (const auto& pair : m_auxOutputParams) {
+        countOutput(pair.second);
+    }
+    for (const auto& pair : m_trackInputParamsMap) {
+        countConfig(pair.second.configuration);
+    }
+    for (const auto& pair : m_trackOutputParamsMap) {
+        countOutput(pair.second);
+    }
+
+    LOGI() << "save timing: audio settings " << elapsedMs << " ms, " << json.size() << " bytes, plug-in states "
+           << stateCount << " (" << stateBytes << " bytes)";
+
     return make_ret(Ret::Code::Ok);
 }
 
@@ -374,6 +416,7 @@ AudioOutputParams ProjectAudioSettings::outputParamsFromJson(const QJsonObject& 
     result.balance = object.value("balance").toVariant().toFloat();
     result.volume = object.value("volumeDb").toVariant().toFloat();
     result.auxSends = auxSendsFromJson(object.value("auxSends").toArray());
+    result.mastering = object.value("mastering").toBool(); //! FontDaw (FD-216): missing means Mixing
 
     return result;
 }
@@ -491,6 +534,11 @@ QJsonObject ProjectAudioSettings::outputParamsToJson(const AudioOutputParams& pa
 
     if (!params.auxSends.empty()) {
         result.insert("auxSends", auxSendsToJson(params.auxSends));
+    }
+
+    //! FontDaw (FD-216): only a master in Mastering mode; everything else is written as before
+    if (params.mastering) {
+        result.insert("mastering", true);
     }
 
     return result;

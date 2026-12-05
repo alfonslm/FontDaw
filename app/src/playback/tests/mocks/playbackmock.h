@@ -102,8 +102,8 @@ public:
     MOCK_METHOD(async::Promise<AutomatedControlParamsChanges>, automatedControlParamsChanges, (const TrackId trackId), (const, override));
 
     // Export
-    MOCK_METHOD(async::Promise<bool>, saveSoundTrack, (const SoundTrackFormat& format, io::IODevice& dstDevice), (override));
-    MOCK_METHOD(async::Promise<bool>, saveSoundTracks,
+    MOCK_METHOD(async::Promise<SoundTrackResult>, saveSoundTrack, (const SoundTrackFormat& format, io::IODevice& dstDevice), (override));
+    MOCK_METHOD(async::Promise<SoundTrackResult>, saveSoundTracks,
                 (const SoundTrackFormat& format, const SoundTrackTargetList& targets, const SoundTracksExportOptions& options),
                 (override));
     MOCK_METHOD(void, abortSavingAllSoundTracks, (), (override));

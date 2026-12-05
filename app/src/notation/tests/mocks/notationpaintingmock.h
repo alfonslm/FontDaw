@@ -38,6 +38,8 @@ public:
     MOCK_METHOD(muse::SizeF, pageSizeInch, (), (const, override));
     MOCK_METHOD(muse::SizeF, pageSizeInch, (const Options& opt), (const, override));
 
+    MOCK_METHOD(muse::RectF, draftContentRect, (), (const, override)); // FontDaw (FD-233)
+
     MOCK_METHOD(void, paintView, (muse::draw::Painter * painter, const muse::RectF& frameRect, bool isPrinting, bool isAutomation),
                 (override));
     MOCK_METHOD(void, paintPdf, (muse::draw::Painter * painter, const Options& opt), (override));

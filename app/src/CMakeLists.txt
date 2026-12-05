@@ -103,6 +103,10 @@ if (MUE_BUILD_POINTERTOOLS_MODULE) # FontDaw
     add_subdirectory(pointertools)
 endif()
 
+if (MUE_BUILD_SCOREREPAIR_MODULE) # FontDaw
+    add_subdirectory(scorerepair)
+endif()
+
 # FontDaw: header-only appshell tests. The appshell module is OFF in the unit-test configuration,
 # so this is outside the module condition.
 if (MUE_BUILD_APPSHELL_TESTS)

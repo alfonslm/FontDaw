@@ -4,6 +4,19 @@
 
 ---
 
+## 0.2-fontdaw.1 (FontDaw Hotfix №1)
+
+MuseScore's MS Basic 0.2, unchanged except for a patch by FontDaw (30 November 2026):
+
+* The sample headers of 21 kick and tom samples carry the note nearest to their measured
+  pitch, relative to A4 = 440 Hz, as root key (they were all stored as C4). The pitch correction is
+  unchanged, so the drum kits sound exactly as before.
+* The name field reads "MuseScore_General_HQ v0.2-fontdaw.1" and the comment field has a note on
+  the patch ("FontDaw Hotfix No. 1").
+
+Nothing else in the file is changed. Details, the list of samples and the script that writes the
+patch: FontDaw's `docs/fontdaw/design/tuned-drums/sample-tunings.md`.
+
 ## 0.2
 
 * Restored [missing hi-hat and ride cymbal](https://musescore.org/en/node/305308) from **"128:056 Marching Snare"**.

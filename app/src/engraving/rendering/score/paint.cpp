@@ -91,9 +91,12 @@ void Paint::paintScore(Painter* painter, Score* score, const IScoreRenderer::Sco
                 pageRect = page->tbbox().adjusted(-trimMargin, -trimMargin, trimMargin, trimMargin);
             }
 
+            // FontDaw (FD-233): the area drawn for this page, more than the page in the Draft view
+            const RectF pageArea = opt.pageDrawArea ? opt.pageDrawArea(page) : pageRect;
+
             //! NOTE Check draw rect, usually for optimisation drawing on screen (draw only what we see)
             RectF drawRect;
-            RectF pageAbsRect = pageRect.translated(pagePos);
+            RectF pageAbsRect = pageArea.translated(pagePos); // FontDaw (FD-233): pageArea, not pageRect
             if (opt.frameRect.isValid()) {
                 if (pageAbsRect.right() < opt.frameRect.left()) {
                     continue;
@@ -142,7 +145,7 @@ void Paint::paintScore(Painter* painter, Score* score, const IScoreRenderer::Sco
 
             if (!painter->hasClipping()) {
                 painter->setClipping(true);
-                painter->setClipRect(pageRect);
+                painter->setClipRect(pageArea); // FontDaw (FD-233): pageArea, not pageRect
                 disableClipping = true;
             }
 

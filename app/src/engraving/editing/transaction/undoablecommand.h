@@ -160,6 +160,10 @@ enum class CommandType : signed char {
     // Other
     InsertTime,
     ChangeScoreOrder,
+
+    // FontDaw (FD-240): score repair (repairstafftypechanges.h)
+    MoveHeldStaffTypeChange,
+    RemoveDuplicateStaffTypeChange,
 };
 
 enum class UndoableCommandFilter : unsigned char {

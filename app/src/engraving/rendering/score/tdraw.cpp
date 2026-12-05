@@ -183,6 +183,13 @@ using namespace mu::engraving::rendering::score;
 using namespace muse;
 using namespace muse::draw;
 
+// FontDaw (FD-174): frame and background colours of text that do not go through curColor, in the
+// lightness inversion of the dark theme when it is set (screen only)
+static Color fontdawScreenColor(const Color& color, const rendering::PaintOptions& opt)
+{
+    return (opt.invertColors && opt.invertUserColor) ? opt.invertUserColor(color) : color;
+}
+
 void TDraw::drawItem(const EngravingItem* item, Painter* painter, const PaintOptions& opt)
 {
     switch (item->type()) {
@@ -1791,7 +1798,7 @@ void TDraw::drawTextBase(const TextBase* item, Painter* painter, const PaintOpti
         } else {
             painter->setNoPen();
         }
-        Color bg(item->bgColor());
+        Color bg(fontdawScreenColor(item->bgColor(), opt)); // FontDaw (FD-174)
         painter->setBrush(bg.alpha() ? Brush(bg) : BrushStyle::NoBrush);
         if (item->circle()) {
             painter->drawEllipse(ldata->frame);
@@ -2019,14 +2026,14 @@ void TDraw::draw(const Harmony* item, Painter* painter, const PaintOptions& opt)
 
     if (item->hasFrame()) {
         if (!RealIsNull(item->frameWidth().val())) {
-            Color color = item->frameColor();
+            Color color = fontdawScreenColor(item->frameColor(), opt); // FontDaw (FD-174)
             Pen pen(color, item->frameWidth().val() * item->spatium(), PenStyle::SolidLine,
                     PenCapStyle::SquareCap, PenJoinStyle::MiterJoin);
             painter->setPen(pen);
         } else {
             painter->setNoPen();
         }
-        Color bg(item->bgColor());
+        Color bg(fontdawScreenColor(item->bgColor(), opt)); // FontDaw (FD-174)
         painter->setBrush(bg.alpha() ? Brush(bg) : BrushStyle::NoBrush);
         if (item->circle()) {
             painter->drawArc(ldata->frame, 0, 5760);
@@ -2079,7 +2086,9 @@ void TDraw::draw(const Image* item, Painter* painter, const PaintOptions& opt)
     TRACE_DRAW_ITEM;
     const Image::LayoutData* ldata = item->ldata();
     bool emptyImage = false;
-    if (item->imageType() == ImageType::SVG) {
+    // FontDaw (FD-174): the lightness-inverted image on a dark page, when the hook draws it
+    if (opt.invertColors && opt.drawInvertedImage && opt.drawInvertedImage(item, painter)) {
+    } else if (item->imageType() == ImageType::SVG) {
         if (!item->svgRenderer()) {
             emptyImage = true;
         } else {

@@ -23,6 +23,7 @@
 #include "notationproject.h"
 
 #include <algorithm>
+#include <chrono> // FontDaw (FD-213)
 
 #include <memory>
 
@@ -56,6 +57,7 @@
 #include "engraving/rw/write/writecontext.h"
 
 #include "iprojectautosaver.h"
+#include "safefilereplace.h" // FontDaw (FD-213)
 #include "notation/iexcerptnotation.h" // IWYU pragma: keep
 #include "notation/inotationundostack.h" // IWYU pragma: keep
 #include "notation/inotationviewstate.h"
@@ -193,6 +195,15 @@ Ret NotationProject::writeArrangement(MscWriter& writer)
         writer.writeExtraFile(String::fromStdString(name), data);
         return writer.hasError() ? make_ret(Ret::Code::UnknownError) : muse::make_ok();
     }, m_arrangementWriteOptions);
+}
+
+// FontDaw (FD-174): the view a score opens in (owner, 1 December 2026). A score opens in the view
+// saved in it. Where none is saved: the main score of a new score, of an imported file or of a
+// MuseScore 3 or older file opens in Continuous view (horizontal); parts, and a score made from a
+// template without a saved view, open in Page view (NotationViewState's default).
+static void fontdawSetNewScoreView(const notation::IMasterNotationPtr& masterNotation)
+{
+    masterNotation->notation()->viewState()->setViewMode(notation::ViewMode::LINE);
 }
 
 Ret NotationProject::load(const muse::io::path_t& path, const OpenParams& openParams, const std::string& format_)
@@ -364,6 +375,9 @@ Ret NotationProject::doLoad(const muse::io::path_t& path, const OpenParams& open
         excerptNotation->viewState()->read(reader, ePath);
         excerptNotation->soloMuteState()->read(reader, ePath);
     }
+    if (mscVersion < 400) {
+        fontdawSetNewScoreView(m_masterNotation); // FontDaw (FD-174): a MuseScore 3 or older file
+    }
 
     // Apply compat audio settings (needs to be done after notations are created)
     if (!openParams.disablePlayback && tryCompatAudio && !inOutData.settingsCompat.audioSettings.empty()) {
@@ -440,6 +454,7 @@ Ret NotationProject::doImport(const muse::io::path_t& path, const OpenParams& op
     for (const IExcerptNotationPtr& excerpt : m_masterNotation->excerpts()) {
         excerpt->notation()->viewState()->makeDefault();
     }
+    fontdawSetNewScoreView(m_masterNotation); // FontDaw (FD-174)
 
     // Set current if all success
     m_masterNotation->setMasterScore(score, openParams.disablePlayback);
@@ -488,6 +503,7 @@ Ret NotationProject::createNew(const ProjectCreateOptions& projectOptions)
     for (const IExcerptNotationPtr& excerpt : m_masterNotation->excerpts()) {
         excerpt->notation()->viewState()->makeDefault();
     }
+    fontdawSetNewScoreView(m_masterNotation); // FontDaw (FD-174)
 
     listenIfNeedSaveChanges();
     markAsUnsaved();
@@ -603,7 +619,33 @@ void NotationProject::setCloudAudioInfo(const CloudAudioInfo& audioInfo)
     m_masterNotation->masterScore()->setMetaTag(AUDIO_COM_URL_TAG, audioInfo.url.toString());
 }
 
+// FontDaw (FD-213): an exception while saving becomes an error. The bytes are written to a
+// temporary file first and replace the target in one step at the end, so the file on disk is
+// unchanged when an exception escapes.
 Ret NotationProject::save(const muse::io::path_t& path, SaveMode saveMode, bool createBackup)
+{
+    std::string what;
+    m_saveReplacedTarget = false;
+    try {
+        return doSaveWithMode(path, saveMode, createBackup);
+    } catch (const std::exception& e) {
+        what = e.what();
+    } catch (...) {
+        what = "unknown exception";
+    }
+
+    m_isSavingCopy = false;
+    m_arrangementWriteOptions = arrangement::WriteOptions();
+    LOGE() << "exception while saving: " << what;
+    // FontDaw (FD-213): the text says what happened to the file: the exception may come after the replace
+    const String text = m_saveReplacedTarget
+                        ? muse::mtrc("project/save", "The file was saved, but an internal error followed. Details: %1")
+                        : muse::mtrc("project/save",
+                                     "An internal error occurred while saving. The file on disk was not changed. Details: %1");
+    return muse::make_ret(Ret::Code::InternalError, text.arg(String::fromUtf8(what.c_str())).toStdString());
+}
+
+Ret NotationProject::doSaveWithMode(const muse::io::path_t& path, SaveMode saveMode, bool createBackup)
 {
     TRACEFUNC;
 
@@ -780,6 +822,26 @@ Ret NotationProject::doSave(const muse::io::path_t& path, engraving::MscIoMode i
     muse::io::path_t targetMainFileName = engraving::mainFileName(path);
     QString savePath = targetContainerPath + "_saving";
 
+    // FontDaw (FD-213): the temporary file goes when this function is left by an exception or an
+    // early return; not once it was handed to the autosave thread or has replaced the target
+    bool removeTemporaryFile = (ioMode != MscIoMode::Dir);
+    DEFER {
+        if (removeTemporaryFile) {
+            fileSystem()->remove(savePath);
+        }
+    };
+
+    // FontDaw (FD-213): where a save spends its time, one log line per phase
+    const auto saveStart = std::chrono::steady_clock::now();
+    auto lastPhase = saveStart;
+    size_t writtenBytes = 0;
+    auto logPhase = [&lastPhase](const char* phase) {
+        const auto now = std::chrono::steady_clock::now();
+        LOGI() << "save timing: " << phase << " "
+               << std::chrono::duration_cast<std::chrono::milliseconds>(now - lastPhase).count() << " ms";
+        lastPhase = now;
+    };
+
     // Step 1: check writable
     {
         if ((fileSystem()->exists(savePath) && !fileSystem()->isWritable(savePath))
@@ -836,6 +898,10 @@ Ret NotationProject::doSave(const muse::io::path_t& path, engraving::MscIoMode i
         Ret ret = writeProject(msczWriter, createThumbnail, ctx);
         msczWriter.close();
         m_arrangementWriteOptions = arrangement::WriteOptions();
+        logPhase("serialize+compress"); // FontDaw (FD-213)
+        if (maybeOutBuf) {
+            writtenBytes = maybeOutBuf->data().size();
+        }
 
         if (!ret) {
             LOGE() << "failed write project to buffer: " << ret.toString();
@@ -857,21 +923,31 @@ Ret NotationProject::doSave(const muse::io::path_t& path, engraving::MscIoMode i
                 QString targetContainerPathCopy = targetContainerPath;
                 muse::io::path_t targetMainFilePathCopy = targetMainFilePath;
                 auto fs = fileSystem();
+                removeTemporaryFile = false; // the background thread owns the file from here on
                 Concurrent::run([fs, savePathCopy, targetContainerPathCopy, targetMainFilePathCopy, data]() {
-                    Ret writeRet = fs->writeFile(savePathCopy, data);
-                    if (!writeRet) {
-                        LOGE() << "Autosave: failed to write project file: " << writeRet.toString();
-                        return;
+                    // FontDaw (FD-213): the target is replaced in one step, and nothing escapes the thread
+                    try {
+                        Ret writeRet = fs->writeFile(savePathCopy, data);
+                        if (!writeRet) {
+                            LOGE() << "Autosave: failed to write project file: " << writeRet.toString();
+                            fs->remove(savePathCopy);
+                            return;
+                        }
+                        Ret replaceRet = replaceFileAtomically(savePathCopy, targetContainerPathCopy);
+                        if (!replaceRet) {
+                            LOGE() << "Autosave: failed to replace target: " << replaceRet.toString();
+                            fs->remove(savePathCopy);
+                            return;
+                        }
+                        QFile::setPermissions(targetMainFilePathCopy.toQString(),
+                                              QFile::ReadOwner | QFile::WriteOwner | QFile::ReadUser | QFile::ReadGroup
+                                              | QFile::ReadOther);
+                        LOGD() << "Autosave: background write complete: " << targetContainerPathCopy;
+                    } catch (const std::exception& e) {
+                        LOGE() << "Autosave: exception: " << e.what();
+                    } catch (...) {
+                        LOGE() << "Autosave: unknown exception";
                     }
-                    Ret copyRet = fs->copy(savePathCopy, targetContainerPathCopy, true);
-                    if (!copyRet) {
-                        LOGE() << "Autosave: failed to copy to target: " << copyRet.toString();
-                        return;
-                    }
-                    fs->remove(savePathCopy);
-                    QFile::setPermissions(targetMainFilePathCopy.toQString(),
-                                          QFile::ReadOwner | QFile::WriteOwner | QFile::ReadUser | QFile::ReadGroup | QFile::ReadOther);
-                    LOGD() << "Autosave: background write complete: " << targetContainerPathCopy;
                 });
                 return make_ret(Ret::Code::Ok);
             }
@@ -882,7 +958,18 @@ Ret NotationProject::doSave(const muse::io::path_t& path, engraving::MscIoMode i
                 LOGE() << "Failed to write project file";
                 return ret;
             }
+            logPhase("write temporary file"); // FontDaw (FD-213)
         }
+    }
+
+    // FontDaw (FD-213): validate the temporary file before it replaces anything
+    if (ioMode != MscIoMode::Dir && !isAutosave) {
+        Ret checkRet = checkSavedFileForCorruption(ioMode, savePath, targetMainFileName.toQString(),
+                                                    muse::io::path_t(targetContainerPath));
+        if (!checkRet) {
+            return checkRet;
+        }
+        logPhase("validate"); // FontDaw (FD-213)
     }
 
     // Step 3: create backup if need
@@ -890,6 +977,7 @@ Ret NotationProject::doSave(const muse::io::path_t& path, engraving::MscIoMode i
         if (generateBackup) {
             makeBackup(targetContainerPath);
         }
+        logPhase("backup"); // FontDaw (FD-213)
     }
 
     // Step 4: replace to saved file
@@ -901,6 +989,9 @@ Ret NotationProject::doSave(const muse::io::path_t& path, engraving::MscIoMode i
             }
 
             Ret ret = muse::make_ok();
+
+            // FontDaw (FD-213): from the first move on, the folder may be partly updated
+            m_saveReplacedTarget = true;
 
             for (const muse::io::path_t& fileToBeMoved : filesToBeMoved.val) {
                 muse::io::path_t destinationFile
@@ -937,29 +1028,22 @@ Ret NotationProject::doSave(const muse::io::path_t& path, engraving::MscIoMode i
         } else {
             Ret ret = muse::make_ok();
 
-            ret = fileSystem()->copy(savePath, targetContainerPath, true);
+            // FontDaw (FD-213): the target is replaced in one step; the old file stays until then
+            ret = replaceFileAtomically(savePath, targetContainerPath);
             if (!ret) {
-                return ret;
+                LOGE() << "failed to replace " << targetContainerPath << ": " << ret.toString();
+                Ret failed = make_ret(io::Err::FSMoveErrors);
+                failed.setText(muse::mtrc("project/save",
+                                          "“%1” could not be replaced with the saved version. The previous version of the file is unchanged. %2")
+                               .arg(String(targetContainerPath), String::fromUtf8(ret.text().c_str())).toStdString());
+                return failed;
             }
-
-            if (!isAutosave) {
-                ret = checkSavedFileForCorruption(ioMode, targetContainerPath, targetMainFileName.toQString());
-                if (!ret) {
-                    if (ret.code() == (int)Err::CorruptionUponSavingError) {
-                        // Validate the temporary "saving" file too.
-                        Ret ret2 = checkSavedFileForCorruption(ioMode, savePath, targetMainFileName.toQString());
-                        if (!ret2) {
-                            return ret2;
-                        }
-                    }
-                    return ret;
-                }
-            }
-
-            // Remove the temp save file (not problematic if fails)
-            fileSystem()->remove(savePath);
+            m_saveReplacedTarget = true;
+            removeTemporaryFile = false;
         }
     }
+
+    logPhase("replace"); // FontDaw (FD-213)
 
     // make file readable by all
     {
@@ -967,6 +1051,9 @@ Ret NotationProject::doSave(const muse::io::path_t& path, engraving::MscIoMode i
                               QFile::ReadOwner | QFile::WriteOwner | QFile::ReadUser | QFile::ReadGroup | QFile::ReadOther);
     }
 
+    LOGI() << "save timing: total "
+           << std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - saveStart).count()
+           << " ms, " << writtenBytes << " bytes written"; // FontDaw (FD-213)
     LOGI() << "success save file: " << targetContainerPath;
     return make_ret(Ret::Code::Ok);
 }
@@ -1115,7 +1202,7 @@ Ret NotationProject::saveSelectionOnScore(const muse::io::path_t& path)
 }
 
 Ret NotationProject::checkSavedFileForCorruption(MscIoMode ioMode, const muse::io::path_t& path,
-                                                 const muse::io::path_t& scoreFileName)
+                                                 const muse::io::path_t& scoreFileName, const muse::io::path_t& displayPath)
 {
     TRACEFUNC;
 
@@ -1133,7 +1220,7 @@ Ret NotationProject::checkSavedFileForCorruption(MscIoMode ioMode, const muse::i
     if (!ret) {
         return Ret(static_cast<int>(Err::CorruptionUponSavingError),
                    muse::mtrc("project/save", "File “%1” could not be opened for validation. %2")
-                   .arg(path.toString(), String(ret.toString().c_str()))
+                   .arg(displayPath.toString(), String(ret.toString().c_str()))
                    .toStdString());
     }
 
@@ -1144,7 +1231,7 @@ Ret NotationProject::checkSavedFileForCorruption(MscIoMode ioMode, const muse::i
     if (scoreFile.empty()) {
         return Ret(static_cast<int>(Err::CorruptionUponSavingError),
                    muse::mtrc("project/save", "“%1” is corrupted or damaged.")
-                   .arg(path.toString())
+                   .arg(displayPath.toString())
                    .toStdString());
     }
 

@@ -49,6 +49,89 @@ using namespace muse;
 using namespace mu::engraving;
 
 //---------------------------------------------------------
+//   FontDaw (FD-228): staff type changes in bars that leave the score
+//    A StaffTypeChange points at its staff's StaffTypeList entry, which the staff owns. While its
+//    bar is out of the score (in the undo history, after a split, join or delete with
+//    moveStaffTypeChanges false), later edits can replace or erase that entry. So bars that leave
+//    give their changes a copy of the type, as Measure::remove does, and bars that come back
+//    attach them to the staff's entry again, as Measure::add does.
+//---------------------------------------------------------
+
+static void detachStaffTypeChanges(MeasureBase* fm, MeasureBase* lm)
+{
+    for (MeasureBase* mb = fm; mb; mb = mb->next()) {
+        // FontDaw (FD-240): and the changes held by the bar's multimeasure rest
+        std::vector<MeasureBase*> holders { mb };
+        if (mb->isMeasure() && toMeasure(mb)->mmRest()) {
+            holders.push_back(toMeasure(mb)->mmRest());
+        }
+        for (MeasureBase* holder : holders) {
+            for (EngravingItem* el : holder->el()) {
+                if (el && el->isStaffTypeChange() && toStaffTypeChange(el)->staffType()) {
+                    StaffTypeChange* stc = toStaffTypeChange(el);
+                    stc->setStaffType(new StaffType(*stc->staffType()), true);
+                }
+            }
+        }
+        if (mb == lm) {
+            break;
+        }
+    }
+}
+
+static void attachStaffTypeChanges(MeasureBase* fm, MeasureBase* lm)
+{
+    for (MeasureBase* mb = fm; mb; mb = mb->next()) {
+        // FontDaw (FD-240): and the changes held by the bar's multimeasure rest (same tick)
+        std::vector<MeasureBase*> holders { mb };
+        if (mb->isMeasure() && toMeasure(mb)->mmRest()) {
+            holders.push_back(toMeasure(mb)->mmRest());
+        }
+        for (MeasureBase* holder : holders) {
+            for (EngravingItem* el : holder->el()) {
+                if (!el || !el->isStaffTypeChange() || !toStaffTypeChange(el)->staffType()) {
+                    continue;
+                }
+                StaffTypeChange* stc = toStaffTypeChange(el);
+                Staff* staff = stc->staff();
+                if (!staff) {
+                    continue;
+                }
+                StaffType* entry = staff->setStaffType(mb->tick(), *stc->staffType());
+                staff->staffTypeListChanged(mb->tick());
+                stc->setStaffType(entry, false);
+            }
+        }
+        if (mb == lm) {
+            break;
+        }
+    }
+}
+
+//---------------------------------------------------------
+//   FontDaw (FD-240): a bar's staff type changes of one staff, including those held by the bar's
+//    multimeasure rest (a file saved before #471 can have them there). The rest measure has the
+//    bar's tick, so its changes point at the same entry and must follow it when it moves.
+//---------------------------------------------------------
+
+static std::vector<StaffTypeChange*> staffTypeChangesOfBar(Measure* measure, staff_idx_t staffIdx)
+{
+    std::vector<StaffTypeChange*> result;
+    auto collect = [&result, staffIdx](const Measure* m) {
+        for (EngravingItem* el : m->el()) {
+            if (el && el->isStaffTypeChange() && el->staffIdx() == staffIdx) {
+                result.push_back(toStaffTypeChange(el));
+            }
+        }
+    };
+    collect(measure);
+    if (measure->mmRest()) {
+        collect(measure->mmRest());
+    }
+    return result;
+}
+
+//---------------------------------------------------------
 //   getCourtesyClefs
 //    remember clefs at the end of previous measure
 //---------------------------------------------------------
@@ -157,13 +240,12 @@ void InsertRemoveMeasures::insertMeasures()
 
                 staff->moveStaffType(tick, tickNew);
 
-                for (EngravingItem* el : measure->el()) {
-                    if (el && el->isStaffTypeChange() && el->track() == staff->idx() * VOICES) {
-                        StaffTypeChange* stc = toStaffTypeChange(el);
-                        stc->setStaffType(staff->staffType(tickNew), false);
-                        stIcon = true;
-                        break;
-                    }
+                // FontDaw (FD-213): a bar can hold several changes of one staff (older files, drops);
+                // they all point at the entry moveStaffType just replaced, so re-point every one of them.
+                // FontDaw (FD-240): including those held by the bar's multimeasure rest
+                for (StaffTypeChange* stc : staffTypeChangesOfBar(measure, staff->idx())) {
+                    stc->setStaffType(staff->staffType(tickNew), false);
+                    stIcon = true;
                 }
 
                 if (!stIcon) {
@@ -173,8 +255,28 @@ void InsertRemoveMeasures::insertMeasures()
                 stRange = staff->staffTypeRange(tick);
                 moveTick = stRange.first;
             }
+
+            // FontDaw (FD-240): the loop above never moves the first bar's type (tick 0). If removing
+            // these bars moved a later bar's type onto it, move that type back to its bar and restore
+            // the staff's first type
+            auto firstType = m_firstStaffTypes.find(staff->idx());
+            if (tickStart.isZero() && firstType != m_firstStaffTypes.end()) {
+                const StaffType moved = *staff->staffType(Fraction(0, 1));
+                staff->setStaffType(Fraction(0, 1), firstType->second);
+                StaffType* entry = staff->setStaffType(tickEnd, moved);
+                staff->staffTypeListChanged(Fraction(0, 1));
+                if (Measure* measure = score->tick2measure(tickEnd)) {
+                    for (StaffTypeChange* stc : staffTypeChangesOfBar(measure, staff->idx())) {
+                        stc->setStaffType(entry, false);
+                    }
+                }
+                m_firstStaffTypes.erase(firstType);
+            }
         }
     }
+
+    // FontDaw (FD-228): changes in the bars that came back point at the staff's entry again
+    attachStaffTypeChanges(fm, lm);
 
     //
     // connect ties
@@ -218,6 +320,9 @@ void InsertRemoveMeasures::removeMeasures()
 
     Fraction tick1 = fm->tick();
     Fraction tick2 = lm->endTick();
+
+    // FontDaw (FD-228): changes in the bars that leave keep a copy of their type (before entries move)
+    detachStaffTypeChanges(fm, lm);
 
     // Snapshot before the structural edit below invalidates it
     std::vector<RepeatSegmentInfo> oldSegments;
@@ -280,15 +385,19 @@ void InsertRemoveMeasures::removeMeasures()
                 Measure* measure = score->tick2measure(tick);
                 bool stIcon = false;
 
+                // FontDaw (FD-240): moving onto the first bar replaces the staff's first type, which is
+                // kept outside the list; keep it, for putting the bars back
+                if (newTick.isZero()) {
+                    m_firstStaffTypes[staff->idx()] = *staff->staffType(Fraction(0, 1));
+                }
                 staff->moveStaffType(tick, newTick);
 
-                for (EngravingItem* el : measure->el()) {
-                    if (el && el->isStaffTypeChange() && el->track() == staff->idx() * VOICES) {
-                        StaffTypeChange* stc = toStaffTypeChange(el);
-                        stc->setStaffType(staff->staffType(newTick), false);
-                        stIcon = true;
-                        break;
-                    }
+                // FontDaw (FD-213): a bar can hold several changes of one staff (older files, drops);
+                // they all point at the entry moveStaffType just replaced, so re-point every one of them.
+                // FontDaw (FD-240): including those held by the bar's multimeasure rest
+                for (StaffTypeChange* stc : staffTypeChangesOfBar(measure, staff->idx())) {
+                    stc->setStaffType(staff->staffType(newTick), false);
+                    stIcon = true;
                 }
 
                 if (!stIcon) {

@@ -32,6 +32,7 @@
 #include "project/iprojectsession.h"
 #include "interactive/iinteractive.h"
 #include "iplaybackconfiguration.h"
+#include "imixerpeakholds.h"
 
 #include "ui/qml/Muse/Ui/navigationpanel.h"
 
@@ -63,6 +64,10 @@ class MixerChannelItem : public QObject, public muse::async::Asyncable, public m
 
     Q_PROPERTY(float leftChannelPressure READ leftChannelPressure NOTIFY leftChannelPressureChanged)
     Q_PROPERTY(float rightChannelPressure READ rightChannelPressure NOTIFY rightChannelPressureChanged)
+    //! FontDaw (FD-236): the highest level each channel has reached since the last reset, in dBFS, as
+    //! IMixerPeakHolds keeps it (it outlives the Mixer); the panel model loads it and keeps it current
+    Q_PROPERTY(float leftPeakHold READ leftPeakHold NOTIFY peakHoldChanged)
+    Q_PROPERTY(float rightPeakHold READ rightPeakHold NOTIFY peakHoldChanged)
 
     Q_PROPERTY(float volumeLevel READ volumeLevel WRITE setVolumeLevel NOTIFY volumeLevelChanged)
     Q_PROPERTY(float volumeLevelMin READ volumeLevelMin CONSTANT)
@@ -75,6 +80,8 @@ class MixerChannelItem : public QObject, public muse::async::Asyncable, public m
     Q_PROPERTY(bool solo READ solo WRITE setSolo NOTIFY soloChanged)
     Q_PROPERTY(bool muted READ muted WRITE setMuted NOTIFY mutedChanged)
     Q_PROPERTY(bool forceMute READ forceMute NOTIFY forceMuteChanged)
+    //! FontDaw (FD-216): master only. Mastering clips the master at 0 dBFS; Mixing keeps it in float.
+    Q_PROPERTY(bool masteringMode READ masteringMode WRITE setMasteringMode NOTIFY masteringModeChanged)
 
     Q_PROPERTY(muse::ui::NavigationPanel * panel READ panel NOTIFY panelChanged)
 
@@ -116,6 +123,10 @@ public:
     float leftChannelPressure() const;
     float rightChannelPressure() const;
 
+    float leftPeakHold() const;
+    float rightPeakHold() const;
+    void setPeakHold(const MeterPeakHold& hold);
+
     //! FontDaw (FD-191): where a level in dB sits on the fader's travel (0 bottom, 1 top), so the
     //! level meter is drawn on the fader's scale
     Q_INVOKABLE double faderPosition(double db) const;
@@ -131,6 +142,7 @@ public:
     bool solo() const;
     bool muted() const;
     bool forceMute() const;
+    bool masteringMode() const;
 
     muse::ui::NavigationPanel* panel() const;
     void setPanelOrder(int panelOrder);
@@ -183,12 +195,14 @@ public slots:
     void setBalance(int balance);
     void setSolo(bool solo);
     void setMuted(bool mute);
+    void setMasteringMode(bool mastering);
 
 signals:
     void titleChanged(QString title);
 
     void leftChannelPressureChanged(float leftChannelPressure);
     void rightChannelPressureChanged(float rightChannelPressure);
+    void peakHoldChanged();
 
     void volumeLevelChanged(float volumeLevel);
     void balanceChanged(int balance);
@@ -197,6 +211,7 @@ signals:
     void soloChanged();
     void mutedChanged();
     void forceMuteChanged();
+    void masteringModeChanged();
 
     void panelChanged(muse::ui::NavigationPanel* panel);
 
@@ -234,7 +249,7 @@ protected:
     void openEditor(AbstractAudioResourceItem* item, const muse::rcommand::CommandQuery& command);
     void closeEditor(AbstractAudioResourceItem* item);
 
-    bool askAboutChangingSound();
+    muse::async::Promise<bool> askAboutChangingSound();
 
     std::optional<notation::AutomationCurveKey> automationCurveKey(notation::AutomationType type) const;
     bool hasAutomationCurve(notation::AutomationType type) const;
@@ -275,6 +290,8 @@ protected:
 
     float m_leftChannelPressure = 0.0;
     float m_rightChannelPressure = 0.0;
+    float m_leftPeakHold = 0.0;
+    float m_rightPeakHold = 0.0;
 
     muse::ui::NavigationPanel* m_panel = nullptr;
 
@@ -283,4 +300,7 @@ protected:
 
 //! FontDaw (FD-162): set "silenced by a solo" on the strips a solo acts on, from their solos
 void applySoloForceMute(const QList<MixerChannelItem*>& strips);
+
+//! FontDaw (FD-236): show the strip's track's peak hold, as kept by the holds (which outlive the Mixer)
+void loadPeakHold(MixerChannelItem& strip, const IMixerPeakHolds* holds);
 }

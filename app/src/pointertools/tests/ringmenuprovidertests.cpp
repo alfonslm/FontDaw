@@ -24,7 +24,7 @@
 #include <map>
 
 #include "modularity/ioc.h"
-#include "notationscene/notationcommands.h"
+#include "notation/notationcommands.h"
 
 #include "internal/ringmenuprovider.h"
 
@@ -119,11 +119,11 @@ protected:
         modularity::ioc(m_iocCtx)->registerExport<ICommandsState>(TEST_MODULE, m_state);
 
         // every table command, some with an icon of their own, three without
-        m_register->add(TOGGLE_SFORZATO_COMMAND, "&Accent", IconCode::Code::ACCENT);
-        m_register->add(TOGGLE_STACCATO_COMMAND, "Staccato", IconCode::Code::STACCATO);
-        m_register->add(TOGGLE_TENUTO_COMMAND, "Tenuto", IconCode::Code::TENUTO);
-        m_register->add(TOGGLE_TIE_COMMAND, "Tie", IconCode::Code::NOTE_TIE);
-        m_register->add(ADD_SLUR_COMMAND, "Slur", IconCode::Code::NOTE_SLUR);
+        m_register->add(ToggleSforzatoCommand::id, "&Accent", IconCode::Code::ACCENT);
+        m_register->add(ToggleStaccatoCommand::id, "Staccato", IconCode::Code::STACCATO);
+        m_register->add(ToggleTenutoCommand::id, "Tenuto", IconCode::Code::TENUTO);
+        m_register->add(ToggleTieCommand::id, "Tie", IconCode::Code::NOTE_TIE);
+        m_register->add(AddSlurCommand::id, "Slur", IconCode::Code::NOTE_SLUR);
         m_register->add(FlipCommand::id, "Flip direction", IconCode::Code::NOTE_FLIP);
         m_register->add(DeleteCommand::id, "De&lete", IconCode::Code::DELETE_TANK);
         m_register->add(ADD_HAIRPIN_COMMAND, "&Crescendo", IconCode::Code::NONE);
@@ -166,8 +166,8 @@ TEST_F(PointerTools_RingMenuProviderTests, OneNote)
 
     EXPECT_EQ(ring.accessibleName, String(u"Actions for note"));
     const std::vector<Command> expected {
-        TOGGLE_SFORZATO_COMMAND, TOGGLE_STACCATO_COMMAND, TOGGLE_TENUTO_COMMAND, TOGGLE_TIE_COMMAND,
-        ADD_SLUR_COMMAND, FlipCommand::id, DeleteCommand::id
+        ToggleSforzatoCommand::id, ToggleStaccatoCommand::id, ToggleTenutoCommand::id, ToggleTieCommand::id,
+        AddSlurCommand::id, FlipCommand::id, DeleteCommand::id
     };
     EXPECT_EQ(commandsOf(ring), expected);
     ASSERT_EQ(ring.ringSlots.size(), 8u);
@@ -188,7 +188,7 @@ TEST_F(PointerTools_RingMenuProviderTests, SeveralNotesUseTheOverrideIcons)
 
     EXPECT_EQ(ring.accessibleName, String(u"Actions for notes"));
     const std::vector<Command> expected {
-        ADD_SLUR_COMMAND, ADD_HAIRPIN_COMMAND, ADD_HAIRPIN_REVERSE_COMMAND, AddTripletCommand::id, CopyCommand::id, DeleteCommand::id
+        AddSlurCommand::id, ADD_HAIRPIN_COMMAND, ADD_HAIRPIN_REVERSE_COMMAND, AddTripletCommand::id, CopyCommand::id, DeleteCommand::id
     };
     EXPECT_EQ(commandsOf(ring), expected);
     ASSERT_EQ(ring.ringSlots.size(), 7u);
@@ -206,13 +206,13 @@ TEST_F(PointerTools_RingMenuProviderTests, SeveralNotesUseTheOverrideIcons)
 
 TEST_F(PointerTools_RingMenuProviderTests, ADisabledCommandLeavesTheRing)
 {
-    m_state->states[TOGGLE_TENUTO_COMMAND] = CommandState(false);
+    m_state->states[ToggleTenutoCommand::id] = CommandState(false);
     m_state->states[FlipCommand::id] = CommandState(false);
 
     const RingContents ring = m_provider->ringFor(ScoreItemKind::OneNote, {});
 
     const std::vector<Command> expected {
-        TOGGLE_SFORZATO_COMMAND, TOGGLE_STACCATO_COMMAND, TOGGLE_TIE_COMMAND, ADD_SLUR_COMMAND, DeleteCommand::id
+        ToggleSforzatoCommand::id, ToggleStaccatoCommand::id, ToggleTieCommand::id, AddSlurCommand::id, DeleteCommand::id
     };
     EXPECT_EQ(commandsOf(ring), expected);
     EXPECT_EQ(ring.ringSlots.size(), 6u); // closed up, More… last

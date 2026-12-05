@@ -42,7 +42,7 @@
 #include "notation/inotationundostack.h" // IWYU pragma: keep
 #include "notation/inotationviewstate.h" // IWYU pragma: keep
 
-#include "notationscene/notationcommands.h"
+#include "notation/notationcommands.h"
 #include "workspace/workspacecommands.h"
 
 using namespace mu::notation;
@@ -211,10 +211,7 @@ void NotationStatusBarModel::initAvailableViewModeList()
     ViewMode currentViewMode = m_notation->viewMode();
 
     for (const auto& pair: ALL_VIEW_MODE_MAP) {
-        if (pair.first == ViewMode::FLOAT && !globalConfiguration()->devModeEnabled()) {
-            continue;
-        }
-
+        // FontDaw (FD-174): the Draft view (FLOAT) is shown to every user, not only in developer mode
         MenuItem* viewModeItem = makeMenuItem(pair.second);
         viewModeItem->setEnabled(true);
         viewModeItem->setSelectable(true);

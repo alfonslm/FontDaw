@@ -48,7 +48,11 @@ target_sources(notation PRIVATE
     inotationelements.h
     inotationparts.h
     iinstrumentsrepository.h
+    inotationcommandscontroller.h
+    inotationviewcontroller.h
 
+    notationcommands.h
+    notationcommandsenums.h
     notationtypes.h
     types/automationlane.h
     types/instrumentstypes.h
@@ -86,6 +90,17 @@ target_sources(notation PRIVATE
     internal/notationelements.h
     internal/fontdawhoverglow.cpp # FontDaw (FD-156)
     internal/fontdawhoverglow.h
+    fontdawviewmodes.h # FontDaw (FD-174)
+    fontdawdraftsheets.h # FontDaw (FD-233)
+    internal/fontdawdraftsheets.cpp
+    internal/fontdawviewsurface.cpp
+    internal/fontdawviewsurface.h
+    internal/fontdawlightnessinversion.cpp
+    internal/fontdawlightnessinversion.h
+    internal/fontdawinvertedimages.cpp
+    internal/fontdawinvertedimages.h
+    internal/fontdawinversionmigration.cpp
+    internal/fontdawinversionmigration.h
     internal/notationinteraction.cpp
     internal/notationinteraction.h
     internal/notationmidiinput.cpp
@@ -118,6 +133,12 @@ target_sources(notation PRIVATE
     internal/scorecallbacks.h
     internal/searchcommandsparser.cpp
     internal/searchcommandsparser.h
+    internal/notationactioncontroller.cpp
+    internal/notationactioncontroller.h
+    internal/notationcommandsregister.cpp
+    internal/notationcommandsregister.h
+    internal/notationcommandsstate.cpp
+    internal/notationcommandsstate.h
 
     utilities/offsetutilities.h
     utilities/scorerangeutilities.cpp

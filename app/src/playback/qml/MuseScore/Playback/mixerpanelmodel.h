@@ -61,11 +61,15 @@ class MixerPanelModel : public QAbstractListModel, public QQmlParserStatus, publ
     muse::ContextInject<project::IProjectSession> context = { this };
     //! FontDaw: audio tracks (src/arrangement). Absent when that module is not built.
     muse::ContextInject<arrangement::IArrangementController> arrangementController = { this };
+    muse::ContextInject<IMixerPeakHolds> peakHolds = { this }; // FontDaw (FD-236)
 
 public:
     explicit MixerPanelModel(QObject* parent = nullptr);
 
     Q_INVOKABLE QVariantMap get(int index);
+
+    //! FontDaw (FD-236): pressing a strip's clip light resets the peak hold of every strip
+    Q_INVOKABLE void resetPeakHolds();
 
     QVariant data(const QModelIndex& index, int role) const override;
     int rowCount(const QModelIndex& parent = QModelIndex()) const override;
@@ -116,6 +120,7 @@ private:
     MixerChannelItem* findChannelItem(const muse::audio::TrackId& trackId) const;
 
     void loadOutputParams(MixerChannelItem* item, const project::AudioOutputParams& params);
+    void loadPeakHold(MixerChannelItem* item);
     void updateOutputResourceItemCount();
 
     project::INotationProjectPtr currentProject() const;

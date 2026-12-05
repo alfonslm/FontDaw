@@ -183,12 +183,12 @@ TEST_F(PointerTools_RCommandIndexSourceTests, CommandsWithArgumentsAreLeftOut)
 
 TEST_F(PointerTools_RCommandIndexSourceTests, EntryFieldsAreFilled)
 {
-    m_register->add("notation", "toggle-staccato", "&Staccato", "Add a staccato");
+    m_register->add("notation", "toggle-articulation/staccato", "&Staccato", "Add a staccato");
     m_register->add("arrangement", "import-audio-track", "Import audio track");
 
     const CommandEntryList entries = m_source->entries(ViewKind::Score);
 
-    const CommandEntry* staccato = find(entries, "command://notation/toggle-staccato");
+    const CommandEntry* staccato = find(entries, "command://notation/toggle-articulation/staccato");
     ASSERT_NE(staccato, nullptr);
     EXPECT_EQ(staccato->title, String(u"Staccato")); // mnemonic marker removed
     EXPECT_EQ(staccato->description, String(u"Add a staccato"));
@@ -213,7 +213,7 @@ TEST_F(PointerTools_RCommandIndexSourceTests, IsEnabledAsksTheCommandsState)
 
 TEST_F(PointerTools_RCommandIndexSourceTests, RunDispatchesTheCommand)
 {
-    const Command command("command://notation/toggle-staccato");
+    const Command command("command://notation/toggle-articulation/staccato");
     CommandEntry entry;
     entry.command = command;
 

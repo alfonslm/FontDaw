@@ -50,6 +50,7 @@
 #include "dom/staffstate.h"
 #include "dom/stafftext.h"
 #include "dom/stafftextbase.h"
+#include "dom/stafftypechange.h"
 #include "dom/stem.h"
 #include "dom/tempotext.h"
 #include "dom/textline.h"
@@ -68,6 +69,7 @@
 #include "types/string.h"
 
 #include "log.h"
+#include "realfn.h"
 
 using namespace mu::engraving;
 using namespace mu::engraving::compat;
@@ -199,6 +201,14 @@ void CompatUtils::doCompatibilityConversions(MasterScore* masterScore)
     if (masterScore->mscVersion() < 500) {
         removeMMRestElements(masterScore);
     }
+
+    // FontDaw (FD-240): not tied to a version; files saved before #471 can hold such changes
+    moveStaffTypeChangesOutOfMMRests(masterScore);
+    // FontDaw (FD-213): not tied to a version; files from any version can hold such duplicates
+    // TODO(FontDaw FD-240 d): remove this call (and #489's moveStaffTypeChangesOutOfMMRests): the
+    // load does nothing about these findings; the score repair wizard (src/scorerepair) finds and
+    // repairs them with the user after opening. In the same PR as the wizard (c).
+    removeDuplicateStaffTypeChanges(masterScore);
 }
 
 void CompatUtils::replaceStaffTextWithPlayTechniqueAnnotation(MasterScore* score)
@@ -751,8 +761,8 @@ void CompatUtils::addMissingInitKeyForTransposingInstrument(MasterScore* score)
         Interval v = instrument->transpose();
         if (v.chromatic % 12) {
             for (Staff* staff : part->staves()) {
-                KeyList* keys = staff->keyList();
-                if (keys->find(0) == keys->end()) {
+                const KeyList& keys = staff->keyList();
+                if (keys.find(0) == keys.end()) {
                     KeySigEvent kse;
                     Key key = Key::C;
                     Key cKey = key;
@@ -1266,5 +1276,149 @@ void CompatUtils::readChordLinePath(ChordLine* chordLine, XmlReader& e)
             offset.setY(0.0);
         }
         chordLine->setBezierOffset(point, offset);
+    }
+}
+
+// FontDaw (FD-213): a bar can hold several staff type changes of one staff (dropped or pasted
+// before the drop was checked). They all point at the one entry of the staff's StaffTypeList,
+// and inserting or deleting bars re-pointed only the first of them, which left the others
+// dangling. Keep the first change of each staff in each bar and remove the others; the staff's
+// list already holds the type they wrote (the last one read), and removing a duplicate keeps it.
+void CompatUtils::removeDuplicateStaffTypeChanges(MasterScore* masterScore)
+{
+    for (Score* score : masterScore->scoreList()) {
+        size_t removed = 0;
+
+        for (Measure* m = score->firstMeasure(); m; m = m->nextMeasure()) {
+            std::set<staff_idx_t> seenStaves;
+            std::vector<EngravingItem*> duplicates;
+            for (EngravingItem* el : m->el()) {
+                if (el && el->isStaffTypeChange() && !seenStaves.insert(el->staffIdx()).second) {
+                    duplicates.push_back(el);
+                }
+            }
+
+            for (EngravingItem* el : duplicates) {
+                // The duplicates of a bar share one entry, so their types cannot be told apart after
+                // reading: the last one read is the staff's type from this bar on, and it stays
+                LOGW() << "Duplicate staff type change removed: staff " << el->staffIdx() + 1
+                       << ", bar " << m->measureIndex() + 1 << (score->isMaster() ? "" : " (in a part)");
+                el->unlink();
+                score->removeElement(el);
+                delete el;
+                ++removed;
+            }
+        }
+
+        if (removed > 0) {
+            LOGW() << "Removed " << removed << " duplicate staff type change(s) (several on one staff in one bar)";
+        }
+    }
+}
+
+// FontDaw (FD-240): before #471, the layout moved a staff type change of a multimeasure rest's last
+// bar onto the rest measure, and the 5.0 format writes and reads rest measures with their elements,
+// so a file can hold such a change. On the rest measure it uses an entry at the rest's tick (its
+// first bar), which edits to the bars did not keep up to date (the RC2 save crash). Move each one
+// back to the rest's last bar, where the layout puts it when the rest is removed and where the
+// master's twin is.
+//  - No offsets are rescaled. The change is taken off the rest's list (not through Measure::remove,
+//    which erases the entry first and rescales everything after it), added at the last bar, and
+//    then the rest's entry is erased. Staff::removeStaffType rescales the bars inside the rest;
+//    that is undone, since the offsets were read with the score's spatium and those bars never
+//    had the type before the rest was formed.
+//  - If the last bar already has a change of that staff, it keeps its own and the held one is
+//    dropped; a link of the held one to its twin in another score moves to the last bar's change.
+//  - A rest at bar 1 is left as it is: reading it already replaced the staff's first type, which
+//    is not kept elsewhere in the part. Logged (FD-240).
+//  - Only when the rest's last bar resolved to an ordinary bar ending where the rest ends.
+void CompatUtils::moveStaffTypeChangesOutOfMMRests(MasterScore* masterScore)
+{
+    for (Score* score : masterScore->scoreList()) {
+        size_t moved = 0;
+        size_t dropped = 0;
+        for (Measure* m = score->firstMeasure(); m; m = m->nextMeasure()) {
+            Measure* mmRest = m->mmRest();
+            if (!mmRest) {
+                continue;
+            }
+            std::vector<StaffTypeChange*> held;
+            for (EngravingItem* el : mmRest->el()) {
+                if (el && el->isStaffTypeChange()) {
+                    held.push_back(toStaffTypeChange(el));
+                }
+            }
+            if (held.empty()) {
+                continue;
+            }
+
+            Measure* last = mmRest->mmRestLast();
+            const Fraction restTick = mmRest->tick();
+            if (!last || last == mmRest || last->isMMRest() || last->endTick() != mmRest->endTick() || last->tick() < restTick) {
+                LOGW() << "Staff type change(s) held by the multimeasure rest at bar " << m->measureIndex() + 1
+                       << (score->isMaster() ? "" : " (in a part)") << " left in place: the rest's last bar is not known";
+                continue;
+            }
+            if (restTick.isZero()) {
+                LOGW() << "Staff type change(s) held by a multimeasure rest at bar 1"
+                       << (score->isMaster() ? "" : " (in a part)")
+                       << " left in place: reading it already replaced the staff's first type";
+                continue;
+            }
+
+            for (StaffTypeChange* stc : held) {
+                Staff* staff = stc->staff();
+                if (!staff) {
+                    continue;
+                }
+                const staff_idx_t staffIdx = stc->staffIdx();
+                auto ownChange = [staffIdx](const Measure* bar) -> StaffTypeChange* {
+                    for (EngravingItem* el : bar->el()) {
+                        if (el && el->isStaffTypeChange() && el->staffIdx() == staffIdx) {
+                            return toStaffTypeChange(el);
+                        }
+                    }
+                    return nullptr;
+                };
+                const bool firstBarHasOwn = ownChange(m) != nullptr;
+                StaffTypeChange* lastBarOwn = ownChange(last);
+
+                mmRest->MeasureBase::remove(stc); // off the rest's list; its entry stays for now
+                if (lastBarOwn) {
+                    // the last bar keeps its own change; the held one is dropped, its link moves over
+                    EngravingObject* twin = nullptr;
+                    for (EngravingObject* linked : stc->linkList()) {
+                        if (linked != stc) {
+                            twin = linked;
+                            break;
+                        }
+                    }
+                    stc->unlink();
+                    // only when the bar's change has no links of its own (isLinked() is false for
+                    // the main element of a linked set, and linkTo() on a linked item is an error)
+                    if (twin && twin != lastBarOwn && !lastBarOwn->links()) {
+                        lastBarOwn->linkTo(twin);
+                    }
+                    delete stc;
+                    ++dropped;
+                } else {
+                    stc->setOwnershipParent(last);
+                    last->add(stc); // the last bar's entry (for a one-bar rest, the same entry)
+                    ++moved;
+                }
+                if (last != m && !firstBarHasOwn) {
+                    const double before = staff->spatium(restTick);
+                    staff->removeStaffType(restTick); // rescales the bars inside the rest by after/before
+                    const double after = staff->spatium(restTick);
+                    if (!muse::RealIsEqual(before, after)) {
+                        staff->setLocalSpatium(after, before, restTick); // undone: no offset changes
+                    }
+                }
+            }
+        }
+        if (moved > 0 || dropped > 0) {
+            LOGW() << "Staff type changes held by multimeasure rests" << (score->isMaster() ? "" : " (in a part)")
+                   << ": " << moved << " moved back to their bar, " << dropped << " dropped (the bar has its own)";
+        }
     }
 }

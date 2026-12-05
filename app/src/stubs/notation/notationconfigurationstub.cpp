@@ -85,6 +85,11 @@ muse::async::Notification NotationConfigurationStub::backgroundChanged() const
     return n;
 }
 
+QColor NotationConfigurationStub::paperColor() const
+{
+    return QColor();
+}
+
 QColor NotationConfigurationStub::foregroundColor() const
 {
     return QColor();

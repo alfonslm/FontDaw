@@ -95,6 +95,15 @@ void MixerPanelModel::init()
         removeItem(trackId);
     });
 
+    //! FontDaw (FD-236): the peak holds outlive this model; each strip shows its track's
+    if (peakHolds()) {
+        peakHolds()->peakHoldChanged().onReceive(this, [this](const TrackId trackId) {
+            if (MixerChannelItem* item = findChannelItem(trackId)) {
+                loadPeakHold(item);
+            }
+        });
+    }
+
     // FontDaw: audio tracks come and go on their own (import, load, remove). Their strips sit
     // between the instruments and the aux channels; rebuilding keeps that order.
     if (arrangementController()) {
@@ -324,12 +333,26 @@ void MixerPanelModel::updateItemsPanelsOrder()
     }
 }
 
+void MixerPanelModel::resetPeakHolds()
+{
+    if (peakHolds()) {
+        peakHolds()->reset(); // every track's, shown or not; the strips follow peakHoldChanged
+    }
+}
+
 void MixerPanelModel::clear()
 {
     TRACEFUNC;
 
     m_masterChannelItem = nullptr;
-    qDeleteAll(m_mixerChannelList);
+    //! FontDaw (FD-226): deleted later, not here: clear() runs inside a model reset, while the strips'
+    //! delegates still bind to the items, and deleting them now sets each binding's channelItem to null
+    //! (a flood of "Cannot read property ... of null" when a score closes under the open Mixer)
+    //! Disconnected first, so nothing connected to an item (this model's handlers) runs for it meanwhile
+    for (MixerChannelItem* item : std::as_const(m_mixerChannelList)) {
+        item->disconnect();
+        item->deleteLater();
+    }
     m_mixerChannelList.clear();
 }
 
@@ -530,6 +553,7 @@ MixerChannelItem* MixerPanelModel::buildInstrumentChannelItem(const TrackId trac
     item->setInstrumentTrackId(instrumentTrackId);
     item->setPanelSection(m_navigationSection);
     item->loadSoloMuteState(controller()->trackSoloMuteState(instrumentTrackId));
+    loadPeakHold(item); // FontDaw (FD-236)
 
     playback()->params(trackId)
     .onResolve(this, [this, trackId, instrumentTrackId](const TrackParams& params) {
@@ -626,6 +650,7 @@ MixerChannelItem* MixerPanelModel::buildAuxChannelItem(aux_channel_idx_t index, 
     MixerChannelItem* item = new MixerChannelItem(this, MixerChannelItem::Type::Aux, true /*outputOnly*/, trackId);
     item->setPanelSection(m_navigationSection);
     item->loadSoloMuteState(audioSettings()->auxSoloMuteState(index));
+    loadPeakHold(item); // FontDaw (FD-236)
 
     playback()->trackName(trackId)
     .onResolve(this, [this, trackId](const RetVal<TrackName>& trackName) {
@@ -675,6 +700,7 @@ MixerChannelItem* MixerPanelModel::buildMasterChannelItem()
     MixerChannelItem* item = new MixerChannelItem(this, MixerChannelItem::Type::Master, true /*outputOnly*/, MASTER_TRACK_ID);
     item->setPanelSection(m_navigationSection);
     item->setTitle(muse::qtrc("playback", "Master"));
+    loadPeakHold(item); // FontDaw (FD-236)
 
     AudioOutputParams outParams = audioSettings()->masterAudioOutputParams();
     item->updateHasAutomationFlags();
@@ -704,7 +730,9 @@ MixerChannelItem* MixerPanelModel::buildMasterChannelItem()
 
     connect(item, &MixerChannelItem::controlParamsChanged, this, [this](const AudioOutputParams& params) {
         const ControlParams current = controller()->currentMasterControlParams();
-        playback()->setMasterControlParams(withEnvelopesOf(params.control(), current));
+        ControlParams control = withEnvelopesOf(params.control(), current);
+        control.muted = false; //! FontDaw (FD-216): the master has no mute
+        playback()->setMasterControlParams(control);
     });
 
     connect(item, &MixerChannelItem::fxChainParamsChanged, this, [this](const AudioOutputParams& params) {
@@ -732,6 +760,11 @@ MixerChannelItem* MixerPanelModel::findChannelItem(const TrackId& trackId) const
     }
 
     return nullptr;
+}
+
+void MixerPanelModel::loadPeakHold(MixerChannelItem* item)
+{
+    mu::playback::loadPeakHold(*item, peakHolds().get());
 }
 
 void MixerPanelModel::loadOutputParams(MixerChannelItem* item, const AudioOutputParams& params)

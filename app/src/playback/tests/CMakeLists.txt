@@ -29,6 +29,7 @@ set(MODULE_TEST_SRC
     ${CMAKE_CURRENT_LIST_DIR}/playbackcontrollertests.cpp
     ${CMAKE_CURRENT_LIST_DIR}/mixerstripordertests.cpp
     ${CMAKE_CURRENT_LIST_DIR}/faderscaletests.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/mixerpeakholdstests.cpp
 
     # NOTE The playback module uses this utility, but it lives in notationscene,
     # and linking the whole notationscene would drag the UI stack into the tests

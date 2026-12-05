@@ -73,8 +73,6 @@ target_sources(engraving PRIVATE
     iengravingfont.h
     iengravingfontsprovider.h
 
-    infrastructure/messagebox.cpp
-    infrastructure/messagebox.h
     infrastructure/imimedata.h
     infrastructure/mscio.h
     infrastructure/mscreader.cpp
@@ -150,6 +148,8 @@ target_sources(engraving PRIVATE
     editing/editmeasurerepeat.h
     editing/editmeasures.cpp
     editing/editmeasures.h
+    editing/repairstafftypechanges.cpp # FontDaw (FD-240)
+    editing/repairstafftypechanges.h
     editing/editnote.cpp
     editing/editnote.h
     editing/editpagelocks.cpp

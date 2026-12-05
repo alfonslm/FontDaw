@@ -232,6 +232,11 @@ void MMRestLayout::changeMeasureElParents(Measure* firstMeasure, Measure* lastMe
         }
     }
     for (EngravingItem* e : newList) {
+        // FontDaw (FD-228): a staff type change belongs to its bar's tick in the staff's list; moving
+        // it to the rest measure (the first bar's tick) and back erased the first bar's entry
+        if (e->isStaffTypeChange()) {
+            continue;
+        }
         ctx.mutDom().undoChangeParent(e, mmrMeasure, e->staffIdx(), false);
     }
 

@@ -33,6 +33,7 @@ set(MODULE_TEST_SRC
     ${CMAKE_CURRENT_LIST_DIR}/mocks/openprojectscenariomock.h
     ${CMAKE_CURRENT_LIST_DIR}/mocks/projectautosavermock.h
     ${CMAKE_CURRENT_LIST_DIR}/mocks/projectcreatormock.h
+    ${CMAKE_CURRENT_LIST_DIR}/mocks/projectmigratormock.h
     ${CMAKE_CURRENT_LIST_DIR}/mocks/saveprojectscenariomock.h
 
     ${CMAKE_CURRENT_LIST_DIR}/utils/promisetest.h
@@ -45,16 +46,21 @@ set(MODULE_TEST_SRC
     ${CMAKE_CURRENT_LIST_DIR}/deletecloudscorescenario_tests.cpp
     ${CMAKE_CURRENT_LIST_DIR}/projectaudiosettings_tests.cpp
     ${CMAKE_CURRENT_LIST_DIR}/notationproject_tests.cpp # FontDaw (FD-175)
+    ${CMAKE_CURRENT_LIST_DIR}/exportclipwarning_tests.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/safefilereplace_tests.cpp # FontDaw (FD-213)
+    ${CMAKE_CURRENT_LIST_DIR}/savebenchmark_tests.cpp # FontDaw (FD-213)
     ${CMAKE_CURRENT_LIST_DIR}/exportprojectscenariotests.cpp
     ${CMAKE_CURRENT_LIST_DIR}/openprojectscenariotests.cpp
     ${CMAKE_CURRENT_LIST_DIR}/saveprojectscenariotests.cpp
     ${CMAKE_CURRENT_LIST_DIR}/closeprojectscenariotests.cpp
     ${CMAKE_CURRENT_LIST_DIR}/templatesrepositorytest.cpp
     ${CMAKE_CURRENT_LIST_DIR}/recentfilescontroller_tests.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/projectmigratortests.cpp
 )
 
 set(MODULE_TEST_INCLUDE
     ${CMAKE_CURRENT_LIST_DIR}/..
+    ${PROJECT_SOURCE_DIR}/src/notation # FontDaw (FD-213): the save benchmark creates parts through ExcerptNotation
 )
 
 set(MODULE_TEST_DATA_ROOT "${CMAKE_CURRENT_LIST_DIR}/data")

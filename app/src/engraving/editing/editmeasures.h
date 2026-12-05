@@ -22,9 +22,12 @@
 
 #pragma once
 
+#include <map>
+
 #include "transaction/undoablecommand.h"
 
 #include "../dom/measure.h"
+#include "../dom/stafftype.h"
 
 namespace mu::engraving {
 class InsertRemoveMeasures : public UndoableCommand
@@ -37,6 +40,10 @@ class InsertRemoveMeasures : public UndoableCommand
     static std::vector<Clef*> getCourtesyClefs(Measure* m);
 
     bool moveStc = true;
+
+    // FontDaw (FD-240): each staff's first staff type, kept when removing bars from the start moved a
+    // later bar's type onto it, so that putting the bars back restores it
+    std::map<staff_idx_t, StaffType> m_firstStaffTypes;
 
 protected:
     void removeMeasures();

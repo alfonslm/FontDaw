@@ -52,23 +52,9 @@ IF %BUILD_MODE% == stable  ( SET PACKAGE_TYPE="msi") ELSE (
     GOTO END_ERROR
 )))))
 
+:: FontDaw (FD-004): no signing. The signing service (sign_service_aws.sh) uploads to Muse Group's
+:: bucket; FontDaw has no Windows signing of its own yet.
 SET DO_SIGN=OFF
-IF %PACKAGE_TYPE% == "msi" ( 
-    SET DO_SIGN=ON
-)
-IF %PACKAGE_TYPE% == "portable" ( 
-    SET DO_SIGN=ON
-)
-IF %DO_SIGN% == ON (
-    IF %SIGN_KEY% == "" ( 
-        SET DO_SIGN=OFF
-        ECHO "warning: not set SIGN_KEY"
-    )
-    IF %SIGN_SECRET% == "" ( 
-        SET DO_SIGN=OFF
-        ECHO "warning: not set SIGN_SECRET"
-    )
-)
 
 SET SIGN="buildscripts\ci\windows\sign.bat"
 

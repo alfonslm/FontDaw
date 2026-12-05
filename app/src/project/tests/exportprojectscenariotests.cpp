@@ -38,6 +38,9 @@
 #include "notation/tests/mocks/notationmock.h"
 #include "notation/tests/mocks/notationpaintingmock.h"
 
+#include "importexport/audioexport/audioexporttypes.h"
+#include "importexport/audioexport/iaudioexportconfiguration.h"
+
 #include "mocks/notationwritermock.h"
 #include "mocks/notationwritersregistermock.h"
 #include "mocks/projectsessionmock.h"
@@ -51,6 +54,41 @@ using ::testing::ReturnRef;
 
 using namespace muse;
 using namespace mu::project;
+
+namespace {
+//! FontDaw: only the clipping warning setting is used by the scenario
+class FakeAudioExportConfiguration : public mu::iex::audioexport::IAudioExportConfiguration
+{
+public:
+    int exportMp3Bitrate() const override { return 128; }
+    void setExportMp3Bitrate(int) override {}
+    void setExportMp3BitrateOverride(std::optional<int>) override {}
+    const std::vector<int>& availableMp3BitRates() const override { return m_ints; }
+    int exportSampleRate() const override { return 44100; }
+    void setExportSampleRate(int) override {}
+    const std::vector<int>& availableSampleRates() const override { return m_ints; }
+    muse::audio::samples_t exportBufferSize() const override { return 4096; }
+    bool multiStemRender() const override { return false; }
+    void setMultiStemRender(bool) override {}
+    bool idleUntilFirstNote() const override { return false; }
+    void setIdleUntilFirstNote(bool) override {}
+    bool warnWhenClipping() const override { return m_warn; }
+    void setWarnWhenClipping(bool enabled) override { m_warn = enabled; }
+    muse::audio::AudioSampleFormat exportWavSampleFormat() const override { return muse::audio::AudioSampleFormat::Int24; }
+    void setExportWavSampleFormat(muse::audio::AudioSampleFormat) override {}
+    muse::audio::AudioSampleFormat exportFlacSampleFormat() const override { return muse::audio::AudioSampleFormat::Int16; }
+    void setExportFlacSampleFormat(muse::audio::AudioSampleFormat) override {}
+    const std::vector<muse::audio::AudioSampleFormat>& availableWavSampleFormats() const override { return m_formats; }
+    const std::vector<muse::audio::AudioSampleFormat>& availableFlacSampleFormats() const override { return m_formats; }
+    QString sampleFormatToString(muse::audio::AudioSampleFormat) const override { return QString(); }
+
+    bool m_warn = true;
+
+private:
+    std::vector<int> m_ints;
+    std::vector<muse::audio::AudioSampleFormat> m_formats;
+};
+}
 
 namespace mu::project {
 class ExportProjectScenarioTests : public PromiseTest
@@ -104,6 +142,8 @@ protected:
         m_scenario->interactive.set(m_interactive);
         m_scenario->platformInteractive.set(m_platformInteractive);
         m_scenario->context.set(m_projectSession);
+        m_audioConfig = std::make_shared<FakeAudioExportConfiguration>();
+        m_scenario->audioExportConfiguration.set(m_audioConfig);
 
         m_writer = std::make_shared<NiceMock<NotationWriterMock> >();
         m_masterNotation = std::make_shared<NiceMock<notation::MasterNotationMock> >();
@@ -183,9 +223,40 @@ protected:
 
     Ret exportScores(const notation::INotationPtrList& notations, const io::path_t& destinationPath,
                      INotationWriter::UnitType unitType = INotationWriter::UnitType::PER_PART,
-                     bool openDestinationFolderOnExport = false)
+                     bool openDestinationFolderOnExport = false, bool askAboutClipping = false, bool withMidiTempoMap = false)
     {
-        return await(m_scenario->exportScores(notations, destinationPath, unitType, openDestinationFolderOnExport));
+        return await(m_scenario->exportScores(notations, destinationPath, unitType, openDestinationFolderOnExport, askAboutClipping,
+                                              withMidiTempoMap));
+    }
+
+    static bool isTempoMapOnly(const INotationWriter::Options& options)
+    {
+        auto it = options.find(INotationWriter::OptionKey::MIDI_TEMPO_MAP_ONLY);
+        return it != options.cend() && it->second.toBool();
+    }
+
+    //! FontDaw: the writer reports `peak` for each file it writes, as an audio writer does
+    void givenWriterReportsPeak(float peak, bool lossy = false)
+    {
+        ON_CALL(*m_writer, write(_, _, _))
+        .WillByDefault([this, peak, lossy](notation::INotationPtr notation, io::IODevice& device, const INotationWriter::Options& options) {
+            Ret ret = writeFile({ notation }, device, options);
+            ret.setData(iex::audioexport::EXPORT_PEAKS_KEY, std::vector<float> { peak });
+            ret.setData(iex::audioexport::EXPORT_KEEPS_OVER_FULL_SCALE_KEY, false);
+            ret.setData(iex::audioexport::EXPORT_IS_LOSSY_KEY, lossy);
+            return ret;
+        });
+    }
+
+    //! The paths the file system was asked to remove, with how many times
+    void trackRemovedPaths()
+    {
+        auto removed = std::make_shared<std::map<io::path_t, int> >();
+        m_removed = removed;
+        ON_CALL(*m_fileSystem, remove(_, _)).WillByDefault([removed](const io::path_t& path, bool) {
+            ++(*removed)[path];
+            return make_ok();
+        });
     }
 
     ScorePtr makeScore(const QString& name, size_t pageCount = 1)
@@ -381,6 +452,8 @@ protected:
     std::shared_ptr<InteractiveMock> m_interactive;
     std::shared_ptr<PlatformInteractiveMock> m_platformInteractive;
     std::shared_ptr<ProjectSessionMock> m_projectSession;
+    std::shared_ptr<FakeAudioExportConfiguration> m_audioConfig;
+    std::shared_ptr<std::map<io::path_t, int> > m_removed;
 
     std::shared_ptr<NotationWriterMock> m_writer;
     std::shared_ptr<notation::MasterNotationMock> m_masterNotation;
@@ -1205,5 +1278,175 @@ TEST_F(ExportProjectScenarioTests, Progress_CancelledByTheUser_AbortsTheWriter)
 
     //! [WHEN] Exporting audio...
     EXPECT_FALSE(exportScores({ m_main->notation }, path("Export.mp3")));
+}
+
+// FontDaw: the main score's tempo map as one more file of a MIDI export (FD-194)
+TEST_F(ExportProjectScenarioTests, MidiTempoMap_WithTheScore_IsWrittenNextToItWithAnAddedName)
+{
+    //! [GIVEN] A part
+    ScorePtr violin = makePart("Violin");
+
+    //! [WHEN] Exporting the score and the part to MIDI, with the tempo map...
+    EXPECT_TRUE(exportScores({ m_main->notation, violin->notation }, path("Export.mid"), INotationWriter::UnitType::PER_PART,
+                             false, /*askAboutClipping*/ false, /*withMidiTempoMap*/ true));
+
+    //! [THEN] ...writes the score and the part as always, and the tempo map of the main score under the score's name
+    std::vector<io::path_t> expected = { path("Export.mid"), path("Export-Violin.mid"), path("Export (tempo map).mid") };
+    EXPECT_EQ(writtenPaths(), expected);
+
+    ASSERT_EQ(m_writtenFiles.size(), 3);
+    EXPECT_FALSE(isTempoMapOnly(m_writtenFiles[0].options));
+    EXPECT_FALSE(isTempoMapOnly(m_writtenFiles[1].options));
+    EXPECT_TRUE(isTempoMapOnly(m_writtenFiles[2].options));
+    EXPECT_EQ(m_writtenFiles[2].notations, notation::INotationPtrList { m_main->notation });
+}
+
+TEST_F(ExportProjectScenarioTests, MidiTempoMap_Alone_WritesExactlyWhereTheUserSaid)
+{
+    //! [WHEN] Exporting only the tempo map...
+    EXPECT_TRUE(exportScores({}, path("Song tempo.mid"), INotationWriter::UnitType::PER_PART, false, /*askAboutClipping*/ false,
+                             /*withMidiTempoMap*/ true));
+
+    //! [THEN] ...writes the tempo map of the main score to the chosen path, as the file dialog has confirmed it
+    EXPECT_EQ(writtenPaths(), std::vector<io::path_t> { path("Song tempo.mid") });
+
+    ASSERT_EQ(m_writtenFiles.size(), 1);
+    EXPECT_TRUE(isTempoMapOnly(m_writtenFiles[0].options));
+    EXPECT_EQ(m_writtenFiles[0].notations, notation::INotationPtrList { m_main->notation });
+}
+
+TEST_F(ExportProjectScenarioTests, MidiTempoMap_OtherFormat_IsIgnored)
+{
+    //! [WHEN] Exporting to PDF with the tempo map asked for...
+    EXPECT_TRUE(exportScores({ m_main->notation }, path("Export.pdf"), INotationWriter::UnitType::PER_PART, false,
+                             /*askAboutClipping*/ false, /*withMidiTempoMap*/ true));
+
+    //! [THEN] ...writes the score only
+    EXPECT_EQ(writtenPaths(), std::vector<io::path_t> { path("Export.pdf") });
+    ASSERT_EQ(m_writtenFiles.size(), 1);
+    EXPECT_FALSE(isTempoMapOnly(m_writtenFiles[0].options));
+}
+
+// ─── Clipping warning (FontDaw) ──────────────────────────────────────────────
+
+TEST_F(ExportProjectScenarioTests, Clipping_TwoFilesClip_AsksOnce_CancelRemovesBoth)
+{
+    ScorePtr violin = makePart("Violin");
+    givenWriterReportsPeak(2.f);
+    trackRemovedPaths();
+
+    //! [THEN] The user is asked exactly once, about both files
+    EXPECT_CALL(*m_interactive, warning(_, _, _, _, _, _)).Times(1).WillOnce([](auto&&...) {
+        return dialogResult(IInteractive::Button::Cancel);
+    });
+
+    //! [WHEN] Exporting two files whose mix goes above full scale, and the user cancels
+    Ret ret = exportScores({ m_main->notation, violin->notation }, path("Export.wav"), INotationWriter::UnitType::PER_PART, false, true);
+
+    //! [THEN] The export is cancelled, and both files are removed (once before writing, once after the answer)
+    EXPECT_EQ(ret.code(), int(Ret::Code::Cancel));
+    EXPECT_EQ((*m_removed)[path("Export.wav")], 2);
+    EXPECT_EQ((*m_removed)[path("Export-Violin.wav")], 2);
+}
+
+TEST_F(ExportProjectScenarioTests, Clipping_ExportAnyway_KeepsTheFiles)
+{
+    ScorePtr violin = makePart("Violin");
+    givenWriterReportsPeak(2.f);
+    trackRemovedPaths();
+
+    EXPECT_CALL(*m_interactive, warning(_, _, _, _, _, _)).Times(1).WillOnce([](auto&&...) {
+        return dialogResult(int(IInteractive::Button::CustomButton) + 1);
+    });
+
+    EXPECT_TRUE(exportScores({ m_main->notation, violin->notation }, path("Export.wav"), INotationWriter::UnitType::PER_PART, false, true));
+
+    EXPECT_EQ((*m_removed)[path("Export.wav")], 1);
+    EXPECT_EQ((*m_removed)[path("Export-Violin.wav")], 1);
+}
+
+TEST_F(ExportProjectScenarioTests, Clipping_NotAllowedToAsk_NeverAsks)
+{
+    ScorePtr violin = makePart("Violin");
+    givenWriterReportsPeak(2.f);
+
+    EXPECT_CALL(*m_interactive, warning(_, _, _, _, _, _)).Times(0);
+
+    EXPECT_TRUE(exportScores({ m_main->notation, violin->notation }, path("Export.wav")));
+}
+
+TEST_F(ExportProjectScenarioTests, Clipping_SettingOff_NeverAsks)
+{
+    givenWriterReportsPeak(2.f);
+    m_audioConfig->m_warn = false;
+
+    EXPECT_CALL(*m_interactive, warning(_, _, _, _, _, _)).Times(0);
+
+    EXPECT_TRUE(exportScores({ m_main->notation }, path("Export.wav"), INotationWriter::UnitType::PER_PART, false, true));
+}
+
+TEST_F(ExportProjectScenarioTests, Clipping_NoClipping_NeverAsks)
+{
+    givenWriterReportsPeak(0.9f);
+
+    EXPECT_CALL(*m_interactive, warning(_, _, _, _, _, _)).Times(0);
+
+    EXPECT_TRUE(exportScores({ m_main->notation }, path("Export.wav"), INotationWriter::UnitType::PER_PART, false, true));
+}
+
+TEST_F(ExportProjectScenarioTests, Clipping_BatchPartExport_OneFileSkipped_CancelRemovesTheWrittenOnes)
+{
+    //! [GIVEN] A writer that renders all the parts in one call (as the audio writers do)
+    ScorePtr violin = makePart("Violin");
+    ScorePtr cello = makePart("Cello");
+    ON_CALL(*m_writer, supportsBatchPartExport()).WillByDefault(Return(true));
+
+    //! [GIVEN] The progress of the audio files is shown while they are written
+    EXPECT_CALL(*m_interactive, open(_)).WillRepeatedly([](const UriQuery&) {
+        return async::make_promise<Val>([](auto resolve, auto) {
+            return resolve(Val());
+        });
+    });
+
+    //! [GIVEN] The file of the violin exists, and the user does not want to replace it
+    givenFileExists(path("Export-Violin.wav"));
+    givenReplaceQuestionAnsweredWith(SKIP_BTN);
+    trackRemovedPaths();
+
+    //! [GIVEN] The writer is given the two other files, and reports one peak for each: the first goes above full scale
+    std::vector<io::path_t> targetPaths;
+    EXPECT_CALL(*m_writer, writeParts(_, _, _)).Times(1)
+    .WillOnce([&targetPaths](notation::INotationPtr, const INotationWriter::PartExportTargetList& targets, const INotationWriter::Options&) {
+        for (const INotationWriter::PartExportTarget& target : targets) {
+            targetPaths.push_back(target.device->meta("file_path"));
+        }
+
+        Ret ret = make_ok();
+        ret.setData(iex::audioexport::EXPORT_PEAKS_KEY, std::vector<float> { 1.5f, 0.5f });
+        ret.setData(iex::audioexport::EXPORT_KEEPS_OVER_FULL_SCALE_KEY, false);
+        ret.setData(iex::audioexport::EXPORT_IS_LOSSY_KEY, false);
+        return ret;
+    });
+
+    //! [THEN] The user is asked exactly once, and cancels
+    EXPECT_CALL(*m_interactive, warning(_, _, _, _, _, _)).Times(1).WillOnce([](auto&&...) {
+        return dialogResult(IInteractive::Button::Cancel);
+    });
+
+    //! [WHEN] Exporting the score and the two parts, asking about clipping...
+    Ret ret = exportScores({ m_main->notation, violin->notation, cello->notation }, path("Export.wav"),
+                           INotationWriter::UnitType::PER_PART, false, true);
+
+    //! [THEN] ...the writer got the score and the cello, but not the skipped violin
+    std::vector<io::path_t> expectedTargets = { path("Export.wav"), path("Export-Cello.wav") };
+    EXPECT_EQ(targetPaths, expectedTargets);
+
+    //! [THEN] ...the export is cancelled, and the two files it wrote are removed (once before writing, once after the answer)
+    EXPECT_EQ(ret.code(), int(Ret::Code::Cancel));
+    EXPECT_EQ((*m_removed)[path("Export.wav")], 2);
+    EXPECT_EQ((*m_removed)[path("Export-Cello.wav")], 2);
+
+    //! [THEN] ...and the existing file that was skipped is not touched
+    EXPECT_EQ(m_removed->count(path("Export-Violin.wav")), 0u);
 }
 }

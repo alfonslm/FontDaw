@@ -25,13 +25,18 @@ set(MODULE_TEST_SRC
     ${PROJECT_SOURCE_DIR}/src/engraving/tests/utils/scorerw.h
 
     ${CMAKE_CURRENT_LIST_DIR}/mocks/controlledviewmock.h
+    ${CMAKE_CURRENT_LIST_DIR}/mocks/dragcontrollermock.h
 
     ${CMAKE_CURRENT_LIST_DIR}/environment.cpp
     ${CMAKE_CURRENT_LIST_DIR}/notationviewinputcontroller_tests.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/editpercussionshortcutmodel_tests.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/percussionutilities_tests.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/notationactioncontroller_tests.cpp
     ${CMAKE_CURRENT_LIST_DIR}/playbackcursor_tests.cpp # FontDaw (FD-170)
     ${CMAKE_CURRENT_LIST_DIR}/fontdawselectiontests.cpp # FontDaw (FD-156)
     ${PROJECT_SOURCE_DIR}/src/notation/tests/mocks/notationmock.h
     ${PROJECT_SOURCE_DIR}/src/notation/tests/mocks/notationelementsmock.h
+    ${PROJECT_SOURCE_DIR}/src/notation/tests/mocks/notationcommandscontrollermock.h # FontDaw (FD-226)
 )
 
 set(MODULE_TEST_LINK

@@ -44,6 +44,8 @@
 #include "notation/inotationselection.h"
 #include "notation/inotationstyle.h"
 #include "notation/inotationviewstate.h"
+#include "notation/fontdawviewmodes.h" // FontDaw (FD-174)
+#include "notation/fontdawdraftsheets.h" // FontDaw (FD-233)
 
 #include "log.h"
 
@@ -85,7 +87,9 @@ AbstractNotationPaintView::AbstractNotationPaintView(QQuickItem* parent)
 
 AbstractNotationPaintView::~AbstractNotationPaintView()
 {
-    m_inputController->deinit();
+    if (m_inputController) { // FontDaw (FD-226): not created if the view was never loaded
+        m_inputController->deinit();
+    }
 
     if (m_notation && isMainView()) {
         m_notation->accessibility()->setMapToScreenFunc(nullptr);
@@ -119,6 +123,7 @@ void AbstractNotationPaintView::load()
     m_playbackCursor->setVisible(false);
     m_noteInputCursor = std::make_unique<NoteInputCursor>(iocContext(), notationConfiguration()->thinNoteInputCursor());
     m_ruler = std::make_unique<NotationRuler>(iocContext());
+    m_pendingTupletMarker = std::make_unique<PendingTupletMarker>(iocContext());
 
     m_loopInMarker = std::make_unique<LoopMarker>(LoopBoundaryType::LoopIn, iocContext());
     m_loopOutMarker = std::make_unique<LoopMarker>(LoopBoundaryType::LoopOut, iocContext());
@@ -187,10 +192,11 @@ void AbstractNotationPaintView::load()
 
 void AbstractNotationPaintView::initBackground()
 {
-    emit backgroundColorChanged(notationConfiguration()->backgroundColor());
+    // FontDaw (FD-174, FD-233): the Draft view's canvas has a tone of its own (canvasColor())
+    emit backgroundColorChanged(canvasColor());
 
     notationConfiguration()->backgroundChanged().onNotify(this, [this]() {
-        emit backgroundColorChanged(notationConfiguration()->backgroundColor());
+        emit backgroundColorChanged(canvasColor());
         scheduleRedraw();
     }, async::Asyncable::Mode::SetReplace);
 }
@@ -408,6 +414,11 @@ void AbstractNotationPaintView::onLoadNotation(INotationPtr)
 
     m_notation->viewModeChanged().onNotify(this, [this]() {
         ensureViewportInsideScrollableArea();
+        // FontDaw (FD-174): Page view and Draft view share the layout, so a switch between them
+        // only repaints: drop the cached page and update the canvas colour
+        m_pageCache.clear();
+        emit backgroundColorChanged(canvasColor());
+        scheduleRedraw();
     });
 
     // FIXME: only un-/re-subscribe when master notation changes
@@ -811,6 +822,7 @@ void AbstractNotationPaintView::paint(QPainter* qp)
         } else {
             m_noteInputCursor->paint(painter);
         }
+        m_pendingTupletMarker->paint(painter, noteInput->state());
     }
 
     m_loopInMarker->paint(painter);
@@ -840,6 +852,7 @@ void AbstractNotationPaintView::onNotationSetup()
     });
 
     notationConfiguration()->foregroundChanged().onNotify(this, [this]() {
+        emit backgroundColorChanged(canvasColor()); // FontDaw (FD-174)
         scheduleRedraw();
     });
 
@@ -878,7 +891,10 @@ void AbstractNotationPaintView::paintBackground(const RectF& rect, muse::draw::P
 
     const QPixmap& wallpaper = notationConfiguration()->backgroundWallpaper();
 
-    if (notationConfiguration()->backgroundUseColor() || wallpaper.isNull()) {
+    // FontDaw (FD-174, FD-233): the Draft view's canvas, between and around its sheets
+    if (isDraftView()) {
+        painter->fillRect(rect, canvasColor());
+    } else if (notationConfiguration()->backgroundUseColor() || wallpaper.isNull()) {
         painter->fillRect(rect, notationConfiguration()->backgroundColor());
     } else {
         painter->drawTiledPixmap(rect, wallpaper, rect.topLeft() - PointF(m_matrix.m31(), m_matrix.m32()));
@@ -955,6 +971,12 @@ RectF AbstractNotationPaintView::notationContentRect() const
     TRACEFUNC;
     if (!notationElements()) {
         return RectF();
+    }
+
+    // FontDaw (FD-233): in the Draft view the sheets, which grow to cover content beyond a page
+    // (kept by the painting until the next layout)
+    if (isDraftView()) {
+        return m_notation->painting()->draftContentRect();
     }
 
     RectF result;
@@ -1965,4 +1987,19 @@ void AbstractNotationPaintView::setPlaybackCursorItem(QQuickItem* cursor)
             m_playbackCursorItem = nullptr;
         });
     }
+}
+
+// FontDaw (FD-174): the Draft view draws one surface over the whole canvas
+bool AbstractNotationPaintView::isDraftView() const
+{
+    return m_notation && !publishMode() && m_notation->viewMode() == ViewMode::FLOAT;
+}
+
+QColor AbstractNotationPaintView::canvasColor() const
+{
+    if (!isDraftView()) {
+        return notationConfiguration()->backgroundColor();
+    }
+    return fontdaw::draftCanvasColor(Color::fromQColor(notationConfiguration()->foregroundColor()),
+                                     Color::fromQColor(notationConfiguration()->backgroundColor())).toQColor();
 }

@@ -22,6 +22,7 @@
 #include <gmock/gmock.h>
 #include <gtest/gtest.h>
 
+#include <map>
 #include <optional>
 #include <vector>
 
@@ -202,18 +203,18 @@ TEST_F(Playback_MixerChannelItemTests, UnmutingDuringASoloElsewhereShowsTheSolos
     EXPECT_FALSE(strip.sent->mute);
 }
 
-// The master strip has no solo-mute state: a mute in its params is the user's own, and the user can
-// lift it (a forced mute would disable the button)
-TEST_F(Playback_MixerChannelItemTests, TheMastersMuteIsTheUsers)
+// FD-216: the master has no mute. Its strip shows the Mixing / Mastering toggle in place of M and S;
+// a mute read back from the engine or the project is not shown, and setting one does nothing.
+TEST_F(Playback_MixerChannelItemTests, TheMasterHasNoMute)
 {
     Strip strip(m_parent, MixerChannelItem::Type::Master);
     strip.item.loadOutputParams(engineParams(true));
-    EXPECT_TRUE(strip.item.muted());
-    EXPECT_FALSE(strip.item.forceMute());
-
-    strip.item.setMuted(false);
     EXPECT_FALSE(strip.item.muted());
     EXPECT_FALSE(strip.item.forceMute());
+
+    strip.item.setMuted(true);
+    EXPECT_FALSE(strip.item.muted());
+    EXPECT_FALSE(strip.sent.has_value());
 }
 
 // The metronome is off by default and the engine mutes its track; its stored solo-mute state is never
@@ -267,4 +268,126 @@ TEST_F(Playback_MixerChannelItemTests, ASoloDoesNotSilenceAuxOrMaster)
     EXPECT_FALSE(aux.item.forceMute());
     EXPECT_FALSE(aux.item.muted());
     EXPECT_FALSE(master.item.forceMute());
+}
+
+// FD-216: the master's mode goes to the engine with the master's control params (the mixer panel model
+// sends params.control() on controlParamsChanged), and is kept in the item's output params
+TEST_F(Playback_MixerChannelItemTests, TheMasterSendsItsMasteringModeWithItsControlParams)
+{
+    Strip master(m_parent, MixerChannelItem::Type::Master);
+    std::vector<muse::audio::ControlParams> sent;
+    QObject::connect(&master.item, &MixerChannelItem::controlParamsChanged, [&sent](const mu::project::AudioOutputParams& params) {
+        sent.push_back(params.control());
+    });
+    EXPECT_FALSE(master.item.masteringMode()); // Mixing by default
+
+    master.item.setMasteringMode(true);
+
+    ASSERT_EQ(sent.size(), 1u);
+    EXPECT_TRUE(sent.back().clipAtFullScale);
+    EXPECT_TRUE(master.item.masteringMode());
+    EXPECT_TRUE(master.item.outputParams().mastering);
+
+    master.item.setMasteringMode(true); // no change, nothing sent
+    EXPECT_EQ(sent.size(), 1u);
+
+    master.item.setMasteringMode(false);
+
+    ASSERT_EQ(sent.size(), 2u);
+    EXPECT_FALSE(sent.back().clipAtFullScale);
+    EXPECT_FALSE(master.item.outputParams().mastering);
+}
+
+TEST_F(Playback_MixerChannelItemTests, TheMasteringModeLoadedWithTheProjectsMasterParamsIsShown)
+{
+    Strip master(m_parent, MixerChannelItem::Type::Master);
+    int signalCount = 0;
+    QObject::connect(&master.item, &MixerChannelItem::masteringModeChanged, [&signalCount]() { ++signalCount; });
+
+    mu::project::AudioOutputParams params;
+    params.mastering = true;
+    master.item.loadOutputParams(params);
+
+    EXPECT_TRUE(master.item.masteringMode());
+    EXPECT_EQ(signalCount, 1);
+}
+
+TEST_F(Playback_MixerChannelItemTests, OnlyTheMasterHasAMasteringMode)
+{
+    Strip strip(m_parent);
+    int sentCount = 0;
+    QObject::connect(&strip.item, &MixerChannelItem::controlParamsChanged, [&sentCount](const mu::project::AudioOutputParams&) {
+        ++sentCount;
+    });
+
+    strip.item.setMasteringMode(true);
+
+    EXPECT_FALSE(strip.item.masteringMode());
+    EXPECT_EQ(sentCount, 0);
+}
+
+//! FD-236: peak holds as a service keeps them for the window, Mixer open or not
+class FakePeakHolds : public IMixerPeakHolds
+{
+public:
+    MeterPeakHold peakHold(muse::audio::TrackId trackId) const override
+    {
+        auto it = holds.find(trackId);
+        return it != holds.end() ? it->second : MeterPeakHold();
+    }
+
+    void reset() override { holds.clear(); }
+    muse::async::Channel<muse::audio::TrackId> peakHoldChanged() const override { return m_changed; }
+
+    std::map<muse::audio::TrackId, MeterPeakHold> holds;
+
+private:
+    muse::async::Channel<muse::audio::TrackId> m_changed;
+};
+
+// FD-236: a strip built after its track clipped (a Mixer opened later) shows the held peaks, and its
+// clip light latched (a held peak at or above 0 dBFS); the master the same
+TEST_F(Playback_MixerChannelItemTests, ANewStripShowsTheHeldPeaks)
+{
+    FakePeakHolds holds;
+    holds.holds[1] = { 3.f, -12.f };
+    holds.holds[0] = { -0.5f, 12.f }; // the master (MASTER_TRACK_ID)
+
+    Strip strip(m_parent); // track 1
+    int signalCount = 0;
+    QObject::connect(&strip.item, &MixerChannelItem::peakHoldChanged, [&signalCount]() { ++signalCount; });
+    MixerChannelItem* master = new MixerChannelItem(m_parent, MixerChannelItem::Type::Master, true, 0);
+
+    loadPeakHold(strip.item, &holds);
+    loadPeakHold(*master, &holds);
+
+    EXPECT_FLOAT_EQ(strip.item.leftPeakHold(), 3.f);
+    EXPECT_FLOAT_EQ(strip.item.rightPeakHold(), -12.f);
+    EXPECT_FLOAT_EQ(master->leftPeakHold(), -0.5f);
+    EXPECT_FLOAT_EQ(master->rightPeakHold(), 12.f);
+    EXPECT_EQ(signalCount, 1);
+
+    // The same hold again changes nothing; a reset shows as nothing held
+    loadPeakHold(strip.item, &holds);
+    EXPECT_EQ(signalCount, 1);
+
+    holds.reset();
+    loadPeakHold(strip.item, &holds);
+    EXPECT_FLOAT_EQ(strip.item.leftPeakHold(), -60.f);
+    EXPECT_FLOAT_EQ(strip.item.rightPeakHold(), -60.f);
+    EXPECT_EQ(signalCount, 2);
+
+    delete master;
+}
+
+// FD-236: the strip's own meter values don't move its peak hold: the hold comes from the holds,
+// which see every value, Mixer open or not. No holds (the service missing): nothing held
+TEST_F(Playback_MixerChannelItemTests, AStripsPeakHoldComesOnlyFromTheHolds)
+{
+    Strip strip(m_parent);
+    strip.item.setLeftChannelPressure(2.f);
+    loadPeakHold(strip.item, nullptr);
+
+    EXPECT_FLOAT_EQ(strip.item.leftChannelPressure(), 2.f);
+    EXPECT_FLOAT_EQ(strip.item.leftPeakHold(), -60.f);
 }

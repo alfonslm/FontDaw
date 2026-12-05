@@ -74,6 +74,12 @@ Item {
 
             onNewValueRequested: function(newValue) {
                 root.auxSendItemModel.audioSignalPercentage = newValue
+
+                // FontDaw: raising the level of a send that is off switches it on (only when the
+                // user moves the knob; loading and source changes don't come through here)
+                if (newValue > 0 && !root.auxSendItemModel.isActive) {
+                    root.auxSendItemModel.isActive = true
+                }
             }
         }
 

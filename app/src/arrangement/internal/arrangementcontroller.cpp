@@ -56,7 +56,8 @@ using mu::engraving::InstrumentTrackId;
 // sent as pointers over the engine's RPC channel. That works because in every work mode the framework
 // builds today the engine runs in this process (its own thread); the web build rejects the call. The
 // engine reads the devices while it adds the track and does not use them afterwards, so they only have
-// to live until addTrack has answered: m_devicesInFlight holds them.
+// to live until addTrack has answered: DevicesInFlight holds them, not this controller, which goes
+// with its window and can go first (FD-123).
 //
 // Later edits send a whole new clip list on the track's stream (EngineTrack::clipsChanged): no answer,
 // no device. A list can only use the sources the track was added with, so a track whose set of assets
@@ -116,13 +117,46 @@ void ArrangementController::deinit()
     m_active = false;
 
     forgetEngineTracks();
-    // m_devicesInFlight is kept: devices of unanswered requests stay until the controller is destroyed
+    // Devices of unanswered requests stay with DevicesInFlight until the engine answers
     async_disconnectAll();
 }
 
 // --- Model -> engine ---------------------------------------------------------------------------
 
 namespace {
+//! The devices of addTrack requests the engine has not answered yet, released by the answer and
+//! never before (FD-123). The engine thread can still be reading them after the controller that
+//! asked is gone: a window closed while its project's tracks were loading, or a command-line export
+//! that ended first. So the holder is not a controller's member and is never destroyed; devices
+//! of a request that is never answered stay until the process ends. Main thread only.
+class DevicesInFlight : public muse::async::Asyncable
+{
+public:
+    static DevicesInFlight* instance()
+    {
+        static DevicesInFlight* holder = new DevicesInFlight(); // never deleted, see above
+        return holder;
+    }
+
+    void holdUntilAnswered(muse::async::Promise<TrackId, TrackParams>& request,
+                           std::vector<std::shared_ptr<AudioFileDevice> > devices)
+    {
+        const uint64_t key = ++m_lastKey;
+        m_devices.emplace(key, std::move(devices));
+
+        request.onResolve(this, [this, key](const TrackId, const TrackParams&) {
+            m_devices.erase(key);
+        })
+        .onReject(this, [this, key](int, const std::string&) {
+            m_devices.erase(key);
+        });
+    }
+
+private:
+    uint64_t m_lastKey = 0;
+    std::map<uint64_t, std::vector<std::shared_ptr<AudioFileDevice> > > m_devices;
+};
+
 AudioFadeCurve engineFadeCurve(FadeCurve curve)
 {
     switch (curve) {
@@ -302,7 +336,7 @@ void ArrangementController::addEngineTrack(const Track& track, const Plan& plan)
     if (out.auxSends.empty()) {
         // A recording gets its aux sends (so the mixer shows them) but no reverb until asked for
         for (aux_channel_idx_t idx = 0; idx < playback::AUX_CHANNEL_NUM; ++idx) {
-            out.auxSends.emplace_back(AuxSendParams { 0.f, true });
+            out.auxSends.emplace_back(AuxSendParams { 0.f, false }); // FontDaw: a 0 default is switched off
         }
     }
 
@@ -320,12 +354,10 @@ void ArrangementController::addEngineTrack(const Track& track, const Plan& plan)
     engineTrack.clipsChanged = muse::async::Channel<AudioClipList>();
     data.clipsChanged = engineTrack.clipsChanged;
 
-    m_devicesInFlight[token] = std::move(devices);
+    muse::async::Promise<TrackId, TrackParams> request = playback()->addTrack(track.name.toStdString(), data, params);
+    DevicesInFlight::instance()->holdUntilAnswered(request, std::move(devices));
 
-    playback()->addTrack(track.name.toStdString(), data, params)
-    .onResolve(this, [this, id, key, token, out](const TrackId engineTrackId, const TrackParams& appliedParams) {
-        m_devicesInFlight.erase(token);
-
+    request.onResolve(this, [this, id, key, token, out](const TrackId engineTrackId, const TrackParams& appliedParams) {
         auto it = m_engineTracks.find(id);
         if (it == m_engineTracks.end() || it->second.token != token) {
             // Removed or replaced while the engine was adding it
@@ -347,8 +379,6 @@ void ArrangementController::addEngineTrack(const Track& track, const Plan& plan)
         updateIsLoaded();
     })
     .onReject(this, [this, id, token](int code, const std::string& msg) {
-        m_devicesInFlight.erase(token);
-
         LOGE() << "the audio engine refused the audio of track " << id << ", code: [" << code << "] " << msg;
 
         auto it = m_engineTracks.find(id);

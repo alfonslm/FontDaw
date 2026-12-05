@@ -72,7 +72,10 @@ protected:
 private:
     void doWrite(muse::io::IODevice& dstDevice, const muse::audio::SoundTrackFormat& format);
     //! NOTE Starts the engine export and forwards its progress, overall and per file
-    void doWriteParts(const std::vector<muse::audio::SoundTrackTarget>& engineTargets, const muse::audio::SoundTrackFormat& format);
+    //! NOTE FontDaw: givenIndexes[i] is the index in the targets given to writeParts() of engineTargets[i]
+    void doWriteParts(const std::vector<muse::audio::SoundTrackTarget>& engineTargets, const std::vector<size_t>& givenIndexes,
+                      size_t givenTargetCount, const muse::audio::SoundTrackFormat& format);
+    static muse::Ret successRet(const muse::audio::SoundTrackFormat& format, const std::vector<float>& peaks);
 
     UnitType unitTypeFromOptions(const Options& options) const;
 

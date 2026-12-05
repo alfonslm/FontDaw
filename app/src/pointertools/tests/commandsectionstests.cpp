@@ -37,7 +37,7 @@ protected:
 
 TEST_F(PointerTools_CommandSectionsTests, Articulations)
 {
-    for (const char* name : { "toggle-sforzato", "toggle-staccato", "toggle-tenuto", "toggle-marcato",
+    for (const char* name : { "toggle-articulation/sforzato", "toggle-articulation/staccato", "toggle-articulation/tenuto", "toggle-articulation/marcato",
                               "add-up-bow", "add-down-bow", "toggle-laissez-vibrer" }) {
         EXPECT_EQ(notation(name), Section::Articulations) << name;
     }
@@ -45,7 +45,7 @@ TEST_F(PointerTools_CommandSectionsTests, Articulations)
 
 TEST_F(PointerTools_CommandSectionsTests, CommandPathIsWhatTheRulesLookAt)
 {
-    EXPECT_EQ(Command("command://notation/toggle-staccato").path(), "notation/toggle-staccato");
+    EXPECT_EQ(Command("command://notation/toggle-articulation/staccato").path(), "notation/toggle-articulation/staccato");
 }
 
 TEST_F(PointerTools_CommandSectionsTests, SmallFamilies)
@@ -53,8 +53,8 @@ TEST_F(PointerTools_CommandSectionsTests, SmallFamilies)
     EXPECT_EQ(notation("add-fermata"), Section::Fermatas);
     EXPECT_EQ(notation("add-breath"), Section::BreathsAndPauses);
     EXPECT_EQ(notation("add-caesura"), Section::BreathsAndPauses);
-    EXPECT_EQ(notation("add-clef-bass"), Section::Clefs);
-    EXPECT_EQ(notation("add-clef-violin"), Section::Clefs);
+    EXPECT_EQ(notation("add-clef/bass"), Section::Clefs);
+    EXPECT_EQ(notation("add-clef/violin"), Section::Clefs);
     EXPECT_EQ(notation("add-key-signature"), Section::KeyAndTimeSignatures);
     EXPECT_EQ(notation("add-time-signature"), Section::KeyAndTimeSignatures);
     EXPECT_EQ(notation("add-dynamic"), Section::Dynamics);
@@ -63,7 +63,7 @@ TEST_F(PointerTools_CommandSectionsTests, SmallFamilies)
 
 TEST_F(PointerTools_CommandSectionsTests, Lines)
 {
-    for (const char* name : { "add-slur", "add-hairpin", "add-hairpin-reverse", "add-ottava-8va", "add-ottava-8vb",
+    for (const char* name : { "add-slur", "add-hairpin", "add-hairpin-reverse", "add-ottava/8va", "add-ottava/8vb",
                               "add-noteline" }) {
         EXPECT_EQ(notation(name), Section::Lines) << name;
     }
@@ -80,7 +80,7 @@ TEST_F(PointerTools_CommandSectionsTests, Ornaments)
 TEST_F(PointerTools_CommandSectionsTests, Text)
 {
     for (const char* name : { "add-staff-text", "add-system-text", "add-lyrics", "add-tempo", "add-rehearsalmark-text",
-                              "add-chord-text", "add-figured-bass", "edittext-toggle-bold", "editlyrics-next-syllable" }) {
+                              "add-chord-text", "add-figured-bass", "edittext/fontstyle/bold", "lyrics-navigate/next-syllable" }) {
         EXPECT_EQ(notation(name), Section::Text) << name;
     }
 }
@@ -127,8 +127,8 @@ TEST_F(PointerTools_CommandSectionsTests, MeasuresLayoutSelectionEditView)
     EXPECT_EQ(notation("redo"), Section::Edit);
     EXPECT_EQ(notation("flip"), Section::Edit);
     EXPECT_EQ(notation("swap-left"), Section::Edit);
-    EXPECT_EQ(notation("show-invisible"), Section::View);
-    EXPECT_EQ(notation("show-frames"), Section::View);
+    EXPECT_EQ(notation("show/invisible"), Section::View);
+    EXPECT_EQ(notation("show/frames"), Section::View);
     EXPECT_EQ(notation("toggle-visible"), Section::View);
 }
 

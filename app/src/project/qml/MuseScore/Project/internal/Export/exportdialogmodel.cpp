@@ -25,7 +25,6 @@
 #include <algorithm>
 
 #include <QItemSelectionModel>
-#include <QTimer>
 
 #include "notation/iexcerptnotation.h" // IWYU pragma: keep
 #include "notation/imasternotation.h"
@@ -42,6 +41,14 @@ using namespace mu::iex::musicxml;
 using UnitType = INotationWriter::UnitType;
 
 static const UnitType DEFAULT_EXPORT_UNITTYPE = UnitType::PER_PART;
+
+//! NOTE FontDaw: the row of the main score's tempo map, when the format is MIDI (FD-194)
+static constexpr int MIDI_TEMPO_MAP_ROW = 1;
+
+static bool isMidiExportType(const ExportType& type)
+{
+    return type.suffixes.contains("mid");
+}
 
 ExportDialogModel::ExportDialogModel(QObject* parent)
     : QAbstractListModel(parent), muse::Contextable(muse::iocCtxForQmlObject(this))
@@ -182,6 +189,8 @@ void ExportDialogModel::init()
         m_notations << excerpt->notation();
     }
 
+    m_hasMidiTempoMapRow = isMidiExportType(m_selectedExportType); // FontDaw (FD-194)
+
     endResetModel();
 
     selectCurrentNotation();
@@ -203,7 +212,20 @@ QVariant ExportDialogModel::data(const QModelIndex& index, int role) const
         return QVariant();
     }
 
-    INotationPtr notation = m_notations[index.row()];
+    // FontDaw: the main score's tempo map only (FD-194)
+    if (isMidiTempoMapRow(index.row())) {
+        switch (role) {
+        case RoleTitle:
+            return muse::qtrc("project/export", "Main score: tempo map only");
+        case RoleIsSelected:
+            return m_selectionModel->isSelected(index);
+        case RoleIsMain:
+            return false;
+        }
+        return QVariant();
+    }
+
+    INotationPtr notation = notationAt(index.row());
 
     switch (role) {
     case RoleTitle:
@@ -219,7 +241,7 @@ QVariant ExportDialogModel::data(const QModelIndex& index, int role) const
 
 int ExportDialogModel::rowCount(const QModelIndex&) const
 {
-    return m_notations.size();
+    return m_notations.size() + (m_hasMidiTempoMapRow ? 1 : 0); // FontDaw (FD-194)
 }
 
 QHash<int, QByteArray> ExportDialogModel::roleNames() const
@@ -248,6 +270,10 @@ void ExportDialogModel::setSelected(int scoreIndex, bool selected)
 void ExportDialogModel::setAllSelected(bool selected)
 {
     for (int i = 0; i < rowCount(); i++) {
+        // FontDaw: "Select all" means all scores; the tempo map is an extra file, chosen on its own (FD-194)
+        if (selected && isMidiTempoMapRow(i)) {
+            continue;
+        }
         setSelected(i, selected);
     }
 }
@@ -255,7 +281,7 @@ void ExportDialogModel::setAllSelected(bool selected)
 void ExportDialogModel::selectCurrentNotation()
 {
     for (int i = 0; i < rowCount(); i++) {
-        setSelected(i, m_notations[i] == context()->currentNotation());
+        setSelected(i, !isMidiTempoMapRow(i) && notationAt(i) == context()->currentNotation()); // FontDaw (FD-194)
     }
 }
 
@@ -270,7 +296,7 @@ void ExportDialogModel::selectSavedNotations()
 
         auto it = std::find(m_notations.begin(), m_notations.end(), ptr);
         if (it != m_notations.end()) {
-            setSelected(std::distance(m_notations.begin(), it), true);
+            setSelected(rowOfNotation(static_cast<int>(std::distance(m_notations.begin(), it))), true); // FontDaw (FD-194)
         }
     }
 }
@@ -287,7 +313,47 @@ bool ExportDialogModel::isMainNotation(INotationPtr notation) const
 
 bool ExportDialogModel::isIndexValid(int index) const
 {
-    return index >= 0 && index < m_notations.size();
+    return index >= 0 && index < rowCount(); // FontDaw: the tempo map row (FD-194)
+}
+
+bool ExportDialogModel::isMidiTempoMapRow(int row) const
+{
+    return m_hasMidiTempoMapRow && row == MIDI_TEMPO_MAP_ROW;
+}
+
+INotationPtr ExportDialogModel::notationAt(int row) const
+{
+    if (!m_hasMidiTempoMapRow || row < MIDI_TEMPO_MAP_ROW) {
+        return m_notations[row];
+    }
+
+    return row == MIDI_TEMPO_MAP_ROW ? nullptr : m_notations[row - 1];
+}
+
+int ExportDialogModel::rowOfNotation(int notationIndex) const
+{
+    return m_hasMidiTempoMapRow && notationIndex >= MIDI_TEMPO_MAP_ROW ? notationIndex + 1 : notationIndex;
+}
+
+void ExportDialogModel::updateMidiTempoMapRow()
+{
+    // the list is filled in init(), which sets the row itself
+    const bool hasRow = !m_notations.empty() && isMidiExportType(m_selectedExportType);
+    if (hasRow == m_hasMidiTempoMapRow) {
+        return;
+    }
+
+    if (hasRow) {
+        beginInsertRows(QModelIndex(), MIDI_TEMPO_MAP_ROW, MIDI_TEMPO_MAP_ROW);
+        m_hasMidiTempoMapRow = true;
+        endInsertRows();
+    } else {
+        beginRemoveRows(QModelIndex(), MIDI_TEMPO_MAP_ROW, MIDI_TEMPO_MAP_ROW);
+        m_hasMidiTempoMapRow = false;
+        endRemoveRows();
+    }
+
+    emit selectionChanged();
 }
 
 bool ExportDialogModel::isFormatSelected(const QString& formatSuffix) const
@@ -321,6 +387,8 @@ void ExportDialogModel::setExportType(const ExportType& type)
     }
 
     m_selectedExportType = type;
+
+    updateMidiTempoMapRow(); // FontDaw (FD-194)
 
     emit selectedExportTypeChanged(type.toMap());
     emit availableSampleFormatsChanged();
@@ -415,51 +483,36 @@ void ExportDialogModel::setUnitType(UnitType unitType)
     emit selectedUnitTypeChanged(unitType);
 }
 
-bool ExportDialogModel::exportScores()
+void ExportDialogModel::exportScores()
 {
     INotationPtrList notations;
+    bool withMidiTempoMap = false; // FontDaw (FD-194)
 
     for (const QModelIndex& index : m_selectionModel->selectedIndexes()) {
-        notations.push_back(m_notations[index.row()]);
+        if (isMidiTempoMapRow(index.row())) {
+            withMidiTempoMap = true;
+            continue;
+        }
+        notations.push_back(notationAt(index.row()));
     }
 
-    if (notations.empty()) {
-        return false;
+    if (notations.empty() && !withMidiTempoMap) {
+        return;
     }
 
-    std::shared_ptr<IExportProjectScenario> scenario = exportProjectScenario();
+    exportProjectScenario()->askExportPath(notations, m_selectedExportType, m_selectedUnitType, m_exportDirPath, withMidiTempoMap)
+    .onResolve(this, [this, notations, withMidiTempoMap](const muse::io::path_t& exportPath) {
+        if (exportPath.empty()) {
+            return;
+        }
 
-    RetVal<muse::io::path_t> exportPath
-        = scenario->askExportPath(notations, m_selectedExportType, m_selectedUnitType, m_exportDirPath);
-    if (!exportPath.ret) {
-        return false;
-    }
+        m_exportDirPath = io::absoluteDirpath(exportPath);
 
-    m_exportDirPath = io::absoluteDirpath(exportPath.val);
+        exportProjectScenario()->exportScores(notations, exportPath, m_selectedUnitType, shouldDestinationFolderBeOpenedOnExport(),
+                                              /*askAboutClipping*/ true, withMidiTempoMap); //! FontDaw: the only export that may ask
 
-    struct Params {
-        INotationPtrList notations;
-        muse::io::path_t exportPath;
-        project::INotationWriter::UnitType selectedUnitType;
-        bool openFolderOnExport = false;
-    };
-
-    //! NOTE We want to call the scenario method on the next event loop.
-    //! But by that point, the dialog may already be destroyed.
-    //! Therefore, we save everything we need in variables
-    //! and pass them to the lambda.
-    //! We can't access the dialog class member in the lambda body.
-    Params params{ notations, exportPath.val, m_selectedUnitType,
-                   shouldDestinationFolderBeOpenedOnExport() };
-
-    //! NOTE We can't use Async here
-    // because the async::processMessages is called deep within the functions,
-    // and this can't be done in Async's callback.
-    QTimer::singleShot(0, [scenario, params]() {
-        scenario->exportScores(params.notations, params.exportPath, params.selectedUnitType, params.openFolderOnExport);
+        emit exportStarted();
     });
-
-    return true;
 }
 
 int ExportDialogModel::pdfResolution() const
@@ -955,7 +1008,9 @@ void ExportDialogModel::updateExportInfo()
     info.unitType = m_selectedUnitType;
 
     for (const QModelIndex& index : m_selectionModel->selectedIndexes()) {
-        info.notations.emplace_back(m_notations[index.row()]);
+        if (!isMidiTempoMapRow(index.row())) { // FontDaw: the tempo map's choice is not remembered (FD-194)
+            info.notations.emplace_back(notationAt(index.row()));
+        }
     }
 
     exportProjectScenario()->setExportInfo(info);

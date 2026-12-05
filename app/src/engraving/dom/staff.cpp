@@ -1130,6 +1130,17 @@ StaffType* Staff::setStaffType(const Fraction& tick, const StaffType& nst)
 //   setStaffType
 //---------------------------------------------------------
 
+// FontDaw (FD-240, score repair b1): see staff.h
+void Staff::eraseStaffTypeEntryRaw(const Fraction& tick)
+{
+    if (tick.isZero()) {
+        return; // the first type is kept outside the list
+    }
+    if (m_staffTypeList.removeStaffType(tick)) {
+        staffTypeListChanged(tick);
+    }
+}
+
 void Staff::removeStaffType(const Fraction& tick)
 {
     double old = spatium(tick);

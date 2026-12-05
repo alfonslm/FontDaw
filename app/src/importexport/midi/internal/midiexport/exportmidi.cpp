@@ -103,6 +103,9 @@ void ExportMidi::writeHeader(const CompatMidiRendererInternal::Context& context)
 
     int staffIdx = 0;
     for (auto& track1: m_midiFile.tracks()) {
+        if (m_tempoMapOnly) {
+            break; // FontDaw: the one track of a tempo map belongs to no part (FD-194)
+        }
         Staff* staff  = m_score->staff(staffIdx);
 
         muse::ByteArray partName = staff->partName().toUtf8();
@@ -160,7 +163,7 @@ void ExportMidi::writeHeader(const CompatMidiRendererInternal::Context& context)
     staffIdx = 0;
     for (auto& track1: m_midiFile.tracks()) {
         Staff* staff  = m_score->staff(staffIdx);
-        KeyList* keys = staff->keyList();
+        const KeyList& keys = staff->keyList();
 
         bool initialKeySigFound = false;
         for (const RepeatSegment* rs : m_score->repeatList()) {
@@ -168,8 +171,8 @@ void ExportMidi::writeHeader(const CompatMidiRendererInternal::Context& context)
             int endTick    = startTick + rs->len();
             int tickOffset = rs->utick - rs->tick;
 
-            auto sk = keys->lower_bound(startTick);
-            auto ek = keys->lower_bound(endTick);
+            auto sk = keys.lower_bound(startTick);
+            auto ek = keys.lower_bound(endTick);
 
             for (auto ik = sk; ik != ek; ++ik) {
                 MidiEvent ev;
@@ -245,7 +248,9 @@ bool ExportMidi::write(QIODevice* device, bool midiExpandRepeats, bool exportRPN
     m_midiFile.setFormat(1);
     std::vector<MidiTrack>& tracks = m_midiFile.tracks();
 
-    for (size_t i = 0; i < m_score->nstaves(); ++i) {
+    // FontDaw: a tempo map has only the first track, which holds the conductor events of a normal export (FD-194)
+    const size_t trackCount = m_tempoMapOnly ? std::min<size_t>(1, m_score->nstaves()) : m_score->nstaves();
+    for (size_t i = 0; i < trackCount; ++i) {
         tracks.push_back(MidiTrack());
     }
 
@@ -271,7 +276,9 @@ bool ExportMidi::write(QIODevice* device, bool midiExpandRepeats, bool exportRPN
         track.setOutChannel(part->midiChannel());
 
         // Pass through the all instruments in the part
-        for (const auto& pair : part->instruments()) {
+        // FontDaw: a tempo map has no notes, controllers or port events (FD-194)
+        static const InstrumentList NO_INSTRUMENTS;
+        for (const auto& pair : m_tempoMapOnly ? NO_INSTRUMENTS : part->instruments()) {
             // Pass through the all channels of the instrument
             // "normal", "pizzicato", "tremolo" for Strings,
             // "normal", "mute" for Trumpet
@@ -402,8 +409,10 @@ bool ExportMidi::write(QIODevice* device, bool midiExpandRepeats, bool exportRPN
             int tickOffset = rs->utick - rs->tick;
 
             // export Lyrics
+            // FontDaw: not in a tempo map (FD-194)
             SegmentType st = SegmentType::ChordRest;
-            for (Segment* seg = rs->firstMeasure()->first(st); seg && seg->tick().ticks() < endTick; seg = seg->next1(st)) {
+            for (Segment* seg = m_tempoMapOnly ? nullptr : rs->firstMeasure()->first(st); seg && seg->tick().ticks() < endTick;
+                 seg = seg->next1(st)) {
                 for (track_idx_t i = trackRange.startTrack; i < trackRange.endTrack; ++i) {
                     ChordRest* cr = toChordRest(seg->element(i));
                     if (cr) {

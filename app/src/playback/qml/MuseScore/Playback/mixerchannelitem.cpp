@@ -22,6 +22,8 @@
 
 #include "mixerchannelitem.h"
 
+#include <QPointer>
+
 #include "defer.h"
 #include "translation.h"
 #include "log.h"
@@ -68,7 +70,9 @@ MixerChannelItem::MixerChannelItem(QObject* parent, Type type, bool outputOnly, 
     m_trackId(trackId),
     m_outputOnly(outputOnly),
     m_leftChannelPressure(MIN_DISPLAYED_DBFS),
-    m_rightChannelPressure(MIN_DISPLAYED_DBFS)
+    m_rightChannelPressure(MIN_DISPLAYED_DBFS),
+    m_leftPeakHold(MIN_DISPLAYED_DBFS),
+    m_rightPeakHold(MIN_DISPLAYED_DBFS)
 {
     if (!m_outputOnly) {
         m_inputResourceItem = buildInputResourceItem();
@@ -132,6 +136,27 @@ float MixerChannelItem::rightChannelPressure() const
     return m_rightChannelPressure;
 }
 
+float MixerChannelItem::leftPeakHold() const
+{
+    return m_leftPeakHold;
+}
+
+float MixerChannelItem::rightPeakHold() const
+{
+    return m_rightPeakHold;
+}
+
+void MixerChannelItem::setPeakHold(const MeterPeakHold& hold)
+{
+    if (qFuzzyCompare(m_leftPeakHold, hold.left) && qFuzzyCompare(m_rightPeakHold, hold.right)) {
+        return;
+    }
+
+    m_leftPeakHold = hold.left;
+    m_rightPeakHold = hold.right;
+    emit peakHoldChanged();
+}
+
 double MixerChannelItem::faderPosition(double db) const
 {
     return FaderScale::positionFromDb(db);
@@ -190,6 +215,11 @@ bool MixerChannelItem::muted() const
 bool MixerChannelItem::forceMute() const
 {
     return m_outParams.forceMute;
+}
+
+bool MixerChannelItem::masteringMode() const
+{
+    return m_outParams.mastering;
 }
 
 muse::ui::NavigationPanel* MixerChannelItem::panel() const
@@ -316,11 +346,17 @@ void MixerChannelItem::loadOutputParams(const AudioOutputParams& newParams)
     // switched the S button off while the solo was still in effect
 
     // FontDaw (FD-162): params read back from the engine carry its mute, which can come from a solo
-    // elsewhere, a range selection or a setting; it is never taken as the user's mute. On the master
-    // and the metronome it is the user's own (the metronome's M switches the metronome).
+    // elsewhere, a range selection or a setting; it is never taken as the user's mute. On the metronome
+    // it is the user's own (the metronome's M switches the metronome); the master has no mute (FD-216).
     if (engineMuteIsUsers()) {
         m_userMuted = newParams.muted;
         updateDisplayedMute();
+    }
+
+    //! FontDaw (FD-216): the master's mode, as saved with the project or read back from the engine
+    if (m_outParams.mastering != newParams.mastering) {
+        m_outParams.mastering = newParams.mastering;
+        emit masteringModeChanged();
     }
 
     loadOutputResourceItems(newParams.fxChain);
@@ -442,7 +478,8 @@ void MixerChannelItem::loadEngineMuted(bool engineMuted)
 
 bool MixerChannelItem::engineMuteIsUsers() const
 {
-    return m_type == Type::Master || m_type == Type::Metronome; // FontDaw (FD-162)
+    //! FontDaw (FD-162): the metronome's M switches the metronome. FontDaw (FD-216): the master has no mute.
+    return m_type == Type::Metronome;
 }
 
 bool MixerChannelItem::userMuted() const
@@ -483,6 +520,13 @@ void mu::playback::applySoloForceMute(const QList<MixerChannelItem*>& strips)
         if (strip && strip->isSilencedBySolo()) {
             strip->setForceMute(hasSolo && !strip->solo() && !strip->userMuted());
         }
+    }
+}
+
+void mu::playback::loadPeakHold(MixerChannelItem& strip, const IMixerPeakHolds* holds)
+{
+    if (holds) {
+        strip.setPeakHold(holds->peakHold(strip.trackId()));
     }
 }
 
@@ -579,6 +623,17 @@ void MixerChannelItem::setVolumeLevel(float volumeLevel)
     emit controlParamsChanged(m_outParams);
 }
 
+void MixerChannelItem::setMasteringMode(bool mastering)
+{
+    if (m_type != Type::Master || m_outParams.mastering == mastering) {
+        return;
+    }
+
+    m_outParams.mastering = mastering;
+    emit masteringModeChanged();
+    emit controlParamsChanged(m_outParams);
+}
+
 void MixerChannelItem::setBalance(int balance)
 {
     if (m_outParams.balance.raw() * BALANCE_SCALING_FACTOR == balance) {
@@ -612,8 +667,9 @@ void MixerChannelItem::setSolo(bool solo)
 
 void MixerChannelItem::setMuted(bool mute)
 {
-    // FontDaw (FD-162): the button sets the user's own mute; the displayed state also shows a solo elsewhere
-    if (m_userMuted == mute) {
+    // FontDaw (FD-162): the button sets the user's own mute; the displayed state also shows a solo elsewhere.
+    // FontDaw (FD-216): the master has no mute (its strip shows the Mixing / Mastering toggle instead)
+    if (m_type == Type::Master || m_userMuted == mute) {
         return;
     }
 
@@ -641,7 +697,7 @@ mu::notation::INotationPlaybackPtr MixerChannelItem::notationPlayback() const
     return project ? project->masterNotation()->playback() : nullptr;
 }
 
-std::optional<notation::AutomationCurveKey> MixerChannelItem::automationCurveKey(notation::AutomationType type) const
+std::optional<mu::notation::AutomationCurveKey> MixerChannelItem::automationCurveKey(notation::AutomationType type) const
 {
     if (m_type == Type::Master) {
         return notation::AutomationCurveKey::global(type);
@@ -732,9 +788,11 @@ InputResourceItem* MixerChannelItem::buildInputResourceItem()
     InputResourceItem* newItem = new InputResourceItem(this);
 
     connect(newItem, &InputResourceItem::inputParamsChangeRequested, this, [this, newItem](const AudioResourceMeta& newMeta) {
-        if (askAboutChangingSound()) {
-            newItem->setParamsRecourceMeta(newMeta);
-        }
+        askAboutChangingSound().onResolve(this, [item = QPointer<InputResourceItem>(newItem), newMeta](bool change) {
+            if (change && item) {
+                item->setParamsRecourceMeta(newMeta);
+            }
+        });
     });
 
     connect(newItem, &InputResourceItem::inputParamsChanged, this, [this, newItem]() {
@@ -752,14 +810,20 @@ InputResourceItem* MixerChannelItem::buildInputResourceItem()
             const muse::String& soundId = m_inputParams.resourceMeta.attributeVal(PLAYBACK_SETUP_DATA_ATTRIBUTE);
             gain_t newAudioSignalAmount = configuration()->defaultAuxSendValue(idx, m_inputParams.type(), soundId);
 
+            // FontDaw: a 0 default is switched off
+            const bool newActive = newAudioSignalAmount > 0.f;
+
             auto it = m_auxSendItems.find(idx);
             if (it == m_auxSendItems.end()) {
-                if (!muse::RealIsEqual(m_outParams.auxSends.at(idx).signalAmount, newAudioSignalAmount)) {
-                    m_outParams.auxSends.at(idx).signalAmount = newAudioSignalAmount;
+                AuxSendParams& send = m_outParams.auxSends.at(idx);
+                if (!muse::RealIsEqual(send.signalAmount, newAudioSignalAmount) || send.active != newActive) {
+                    send.signalAmount = newAudioSignalAmount;
+                    send.active = newActive;
                     auxParamsChanged = true;
                 }
             } else {
                 it.value()->setAudioSignalPercentage(newAudioSignalAmount * 100.f);
+                it.value()->setIsActive(newActive);
             }
         }
 
@@ -865,7 +929,6 @@ void MixerChannelItem::openEditor(AbstractAudioResourceItem* item, const rcomman
             // make and send close
             rcommand::CommandQuery closeCommand = item->editorCommand();
             closeCommand.addParam("operation", Val("close"));
-            closeCommand.addParam("sync", Val(true));
             commandDispatcher()->dispatch(closeCommand);
         }
         // set new action
@@ -880,43 +943,47 @@ void MixerChannelItem::closeEditor(AbstractAudioResourceItem* item)
     // make and send close
     rcommand::CommandQuery closeCommand = item->editorCommand();
     closeCommand.addParam("operation", Val("close"));
-    closeCommand.addParam("sync", Val(true));
     commandDispatcher()->dispatch(closeCommand);
 
     item->setEditorCommand({});
 }
 
-bool MixerChannelItem::askAboutChangingSound()
+async::Promise<bool> MixerChannelItem::askAboutChangingSound()
 {
-    if (!configuration()->needToShowResetSoundFlagsWhenChangeSoundWarning()) {
-        return true;
+    if (!configuration()->needToShowResetSoundFlagsWhenChangeSoundWarning()
+        || !notationPlayback()->hasSoundFlags({ m_instrumentTrackId })) {
+        return async::make_promise<bool>([](auto resolve) {
+            return resolve(true);
+        });
     }
 
-    if (!notationPlayback()->hasSoundFlags({ m_instrumentTrackId })) {
-        return true;
-    }
+    return async::make_promise<bool>([this](auto resolve) {
+        int changeBtn = int(IInteractive::Button::Apply);
+        IInteractive::Options options = IInteractive::Option::WithIcon | IInteractive::Option::WithDontShowAgainCheckBox;
+        IInteractive::ButtonDatas buttons = {
+            interactive()->buttonData(IInteractive::Button::Cancel),
+            IInteractive::ButtonData(changeBtn, muse::trc("playback", "Change sound"), true /*accent*/)
+        };
 
-    int changeBtn = int(IInteractive::Button::Apply);
-    IInteractive::Options options = IInteractive::Option::WithIcon | IInteractive::Option::WithDontShowAgainCheckBox;
-    IInteractive::ButtonDatas buttons = {
-        interactive()->buttonData(IInteractive::Button::Cancel),
-        IInteractive::ButtonData(changeBtn, muse::trc("playback", "Change sound"), true /*accent*/)
-    };
+        interactive()->warning(muse::trc("playback", "Are you sure you want to change this sound?"),
+                               IInteractive::Text(muse::trc("playback",
+                                                            "Sound flags on this instrument may be reset, but staff text will remain. This action can’t be undone.")),
+                               buttons, changeBtn, options)
+        .onResolve(this, [this, changeBtn, resolve](const IInteractive::Result& result) {
+            if (result.button() != changeBtn) {
+                (void)resolve(false);
+                return;
+            }
 
-    IInteractive::Result result = interactive()->warningSync(muse::trc("playback", "Are you sure you want to change this sound?"),
-                                                             muse::trc("playback",
-                                                                       "Sound flags on this instrument may be reset, but staff text will remain. This action can’t be undone."),
-                                                             buttons, changeBtn, options);
+            if (!result.showAgain()) {
+                configuration()->setNeedToShowResetSoundFlagsWhenChangeSoundWarning(false);
+            }
 
-    if (result.button() == changeBtn) {
-        if (!result.showAgain()) {
-            configuration()->setNeedToShowResetSoundFlagsWhenChangeSoundWarning(false);
-        }
+            (void)resolve(true);
+        });
 
-        return true;
-    } else {
-        return false;
-    }
+        return async::Promise<bool>::dummy_result();
+    }, async::PromiseType::AsyncByBody);
 }
 
 AudioFxChainOrder MixerChannelItem::resolveNewBlankOutputResourceItemOrder() const

@@ -25,6 +25,7 @@
 #include "log.h"
 
 #include "notation/inotationelements.h" // IWYU pragma: keep
+#include "notation/fontdawviewmodes.h" // FontDaw (FD-174)
 
 using namespace muse;
 using namespace mu::notation;
@@ -278,7 +279,7 @@ void NotationNavigator::onViewSizeChanged()
 
 void NotationNavigator::paintPageNumbers(QPainter* painter)
 {
-    if (notationViewMode() != ViewMode::PAGE) {
+    if (!mu::notation::fontdaw::isPagedViewMode(notationViewMode())) { // FontDaw (FD-174)
         return;
     }
 

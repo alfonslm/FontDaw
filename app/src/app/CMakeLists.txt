@@ -173,6 +173,7 @@ add_to_link_if_exists(propertiespanel)
 add_to_link_if_exists(instrumentsscene)
 add_to_link_if_exists(arrangement)
 add_to_link_if_exists(pointertools) # FontDaw
+# TODO(FontDaw FD-240 c): add_to_link_if_exists(scorerepair), with the module in appfactory.cpp
 # TODO(FontDaw FEATURES build order): link the new modules here once they build:
 # recording, pianoroll (see src/arrangement/CMakeLists.txt).
 add_to_link_if_exists(musesounds)
@@ -226,6 +227,8 @@ set(APP_SRC
 
     internal/guiapp.cpp
     internal/guiapp.h
+    internal/fontdawsettingscarryover.cpp # FontDaw (FD-241)
+    internal/fontdawsettingscarryover.h # FontDaw (FD-241)
 )
 
 if (MUE_ENABLE_CONSOLEAPP)

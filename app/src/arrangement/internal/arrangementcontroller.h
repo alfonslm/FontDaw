@@ -48,8 +48,6 @@ class Score;
 }
 
 namespace mu::arrangement {
-class AudioFileDevice;
-
 class ArrangementController : public IArrangementController, public muse::Contextable, public muse::async::Asyncable
 {
     muse::GlobalInject<IArrangementConfiguration> configuration;
@@ -168,8 +166,6 @@ private:
     //! the sequence is set up again
     std::map<ArrTrackId, std::vector<AssetId> > m_refused;
     uint64_t m_lastToken = 0;
-    //! One device per asset of the track, keyed by token; released when the engine answers, never before (IPlayback::addTrack)
-    std::map<uint64_t, std::vector<std::shared_ptr<AudioFileDevice> > > m_devicesInFlight;
 
     muse::async::Channel<muse::audio::TrackId> m_trackAdded;
     muse::async::Channel<muse::audio::TrackId> m_trackRemoved;

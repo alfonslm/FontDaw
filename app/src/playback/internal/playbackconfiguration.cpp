@@ -281,6 +281,11 @@ gain_t PlaybackConfiguration::defaultAuxSendValue(aux_channel_idx_t index, Audio
 
     constexpr gain_t DEFAULT_VALUE = 0.30f;
 
+    // FontDaw: Aux 2 is unused by default, whatever the sound source
+    if (index != REVERB_CHANNEL_IDX) {
+        return 0.f;
+    }
+
     if (sourceType == AudioSourceType::MuseSampler) {
         if (index == REVERB_CHANNEL_IDX) {
             float lvl = musesamplerInfo()->defaultReverbLevel(instrumentSoundId);

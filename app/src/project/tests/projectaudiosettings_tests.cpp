@@ -21,6 +21,10 @@
 
 #include <gmock/gmock.h>
 
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+
 #include "global/containers.h"
 #include "global/io/buffer.h"
 #include "engraving/infrastructure/mscreader.h"
@@ -145,4 +149,88 @@ TEST_F(Project_ProjectAudioSettingsTests, AnAudioTracksMixerSettingsAreSaved)
     ASSERT_TRUE(reread->trackHasExistingOutputParams(instrument));
     EXPECT_FLOAT_EQ(reread->trackOutputParams(instrument).volume.raw(), -3.f);
     EXPECT_TRUE(rereadSoloMute->trackSoloMuteState(instrument).mute);
+}
+
+//! FontDaw (FD-216): the master's Mixing / Mastering mode is saved with the master's settings
+static QJsonObject readSettingsJson(ByteArray& data)
+{
+    Buffer buf(&data);
+    MscReader::Params params;
+    params.device = &buf;
+    params.filePath = "audiosettings.mscz";
+    params.mode = MscIoMode::Zip;
+
+    MscReader reader(params);
+    EXPECT_TRUE(reader.open());
+    return QJsonDocument::fromJson(reader.readAudioSettingsJsonFile().toQByteArrayNoCopy()).object();
+}
+
+TEST_F(Project_ProjectAudioSettingsTests, TheMasteringModeIsSavedAndReadBack)
+{
+    // [GIVEN] A master in Mastering mode
+    std::shared_ptr<ProjectAudioSettings> settings = makeSettings();
+    AudioOutputParams master;
+    master.volume = -2.f;
+    master.mastering = true;
+    settings->setMasterAudioOutputParams(master);
+
+    // [WHEN] Saving and reading back
+    ByteArray data = save(*settings, std::make_shared<NotationSoloMuteState>());
+
+    // [THEN] The file holds "mastering": true
+    EXPECT_TRUE(readSettingsJson(data).value("master").toObject().value("mastering").toBool());
+
+    Buffer buf(&data);
+    MscReader reader(readerParams(buf));
+    ASSERT_TRUE(reader.open());
+    std::shared_ptr<ProjectAudioSettings> reread = makeSettings();
+    ASSERT_TRUE(reread->read(reader));
+
+    // [THEN] And the mode and the other settings come back
+    EXPECT_TRUE(reread->masterAudioOutputParams().mastering);
+    EXPECT_FLOAT_EQ(reread->masterAudioOutputParams().volume.raw(), -2.f);
+}
+
+TEST_F(Project_ProjectAudioSettingsTests, AnOlderProjectsMasterIsInMixingMode)
+{
+    // [GIVEN] A master saved without the key, as before FD-216
+    std::shared_ptr<ProjectAudioSettings> settings = makeSettings();
+    AudioOutputParams master;
+    master.volume = -2.f;
+    settings->setMasterAudioOutputParams(master);
+    ByteArray data = save(*settings, std::make_shared<NotationSoloMuteState>());
+    EXPECT_FALSE(readSettingsJson(data).value("master").toObject().contains("mastering"));
+
+    // [WHEN] Reading it
+    Buffer buf(&data);
+    MscReader reader(readerParams(buf));
+    ASSERT_TRUE(reader.open());
+    std::shared_ptr<ProjectAudioSettings> reread = makeSettings();
+    ASSERT_TRUE(reread->read(reader));
+
+    // [THEN] It is in Mixing mode
+    EXPECT_FALSE(reread->masterAudioOutputParams().mastering);
+}
+
+TEST_F(Project_ProjectAudioSettingsTests, ATrackAndAuxAreWrittenWithoutTheMasteringKey)
+{
+    const InstrumentTrackId instrument { ID(1), u"violin" };
+
+    std::shared_ptr<ProjectAudioSettings> settings = makeSettings();
+    settings->setTrackInputParams(instrument, AudioInputParams());
+    AudioOutputParams out;
+    out.volume = -3.f;
+    settings->setTrackOutputParams(instrument, out);
+    settings->setAuxOutputParams(0, out);
+
+    ByteArray data = save(*settings, std::make_shared<NotationSoloMuteState>());
+    const QJsonObject root = readSettingsJson(data);
+
+    const QJsonObject trackOut = root.value("tracks").toArray().at(0).toObject().value("out").toObject();
+    EXPECT_FALSE(trackOut.isEmpty());
+    EXPECT_FALSE(trackOut.contains("mastering"));
+    const QJsonObject auxOut = root.value("aux").toArray().at(0).toObject().value("out").toObject();
+    EXPECT_FALSE(auxOut.isEmpty());
+    EXPECT_FALSE(auxOut.contains("mastering"));
+    EXPECT_FALSE(root.value("master").toObject().contains("mastering"));
 }

@@ -99,8 +99,22 @@ void FirstLaunchSetupModel::setCurrentPageIndex(int index)
     });
 }
 
-bool FirstLaunchSetupModel::askAboutClosingEarly()
+void FirstLaunchSetupModel::onAboutToClose()
 {
+    if (canFinish()) {
+        closeFinished();
+        return;
+    }
+
+    askAboutClosingEarly();
+}
+
+void FirstLaunchSetupModel::askAboutClosingEarly()
+{
+    if (m_isAskingAboutClosingEarly) {
+        return;
+    }
+
     //! NOTE FontDaw: plain confirmation, without the Muse Hub promotion (FD-003, FD-004)
     const std::string title = muse::trc("appshell/gettingstarted", "Are you sure you want to cancel?");
 
@@ -120,9 +134,22 @@ bool FirstLaunchSetupModel::askAboutClosingEarly()
         interactive()->buttonData(IInteractive::Button::Cancel), keepGoingBtn
     };
 
-    IInteractive::Result result = interactive()->warningSync(title, IInteractive::Text(), buttons, int(IInteractive::Button::Cancel));
+    m_isAskingAboutClosingEarly = true;
 
-    return result.standardButton() == IInteractive::Button::Cancel;
+    interactive()->warning(title, IInteractive::Text(), buttons, int(IInteractive::Button::Cancel))
+    .onResolve(this, [this](const IInteractive::Result& result) {
+        m_isAskingAboutClosingEarly = false;
+
+        if (result.standardButton() == IInteractive::Button::Cancel) {
+            closeFinished();
+        }
+    });
+}
+
+void FirstLaunchSetupModel::closeFinished()
+{
+    finish();
+    emit closeRequested();
 }
 
 void FirstLaunchSetupModel::finish()
