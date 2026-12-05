@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Dev diary – FontDaw wiki</title>
-<meta name="description" content="What we have done on FontDaw, newest first. One entry for a day with notable progress. We write what changed for a user, and what did not work or is still open. Nothing here is a promise.">
+<meta name="description" content="What I have done on FontDaw, newest first. One entry for a day with notable progress. I write what changed for a user, and what did not work or is still open. Nothing here is a promise.">
 <meta name="color-scheme" content="light dark">
 <link rel="icon" href="../icons/favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="../style.css">
@@ -25,8 +25,25 @@
   <main id="content" class="wiki-content">
     <p class="wiki-jump"><a href="#wiki-nav">All wiki pages</a></p>
     <h1>Dev diary</h1>
-    <p>What we have done on FontDaw, newest first. One entry for a day with notable progress. We write what changed for a user, and what did not work or is still open. Nothing here is a promise.</p>
+    <p>What I have done on FontDaw, newest first. One entry for a day with notable progress. I write what changed for a user, and what did not work or is still open. Nothing here is a promise.</p>
     <p>An entry about features that are only in development builds names the development build it describes. Once there are releases, entries name the release's version number instead.</p>
+    <h2 id="5-december-2026-012-nearly-ready">5 December 2026: 0.1.2 nearly ready</h2>
+    <p><em>Release candidate 0.1.2 RC4 (261203131), 3 December 2026.</em></p>
+    <p><strong>0.1.2, the version for real work.</strong> It is in its final test and not released yet. 0.1.1 was folded into it. New in 0.1.2:</p>
+    <ul>
+      <li><strong>Plug-in delay compensation:</strong> a plug-in that delays the sound no longer puts its track out of time.</li>
+      <li><strong>Peak hold:</strong> mixer meters mark their highest level until you click a clip light.</li>
+      <li><strong>Safer saving:</strong> crashes on saving scores with staff type changes are fixed, and affected scores are repaired on opening. A failed save leaves the file on disk as it was.</li>
+      <li><strong>Export headroom:</strong> a 32-bit integer WAV format, and a warning when the mix peaks above 0 dBFS.</li>
+      <li><strong>Mix | Master</strong> on the master strip: in Mastering, playback clips above 0 dB so you hear it.</li>
+      <li><strong>Views:</strong> Page view shows the score as printed. The new Draft view and the Continuous views turn dark in the dark theme.</li>
+      <li><strong>Tempo map as MIDI:</strong> export only a score's timing, to line up another program with it.</li>
+      <li><strong>Newer MuseScore code.</strong> If you had set your own keys for staccato or a few similar commands, set them again.</li>
+    </ul>
+    <p><strong>Stable and development side by side.</strong> The stable FontDaw and the test builds, FontDaw Development, keep separate settings and can run at once. On its first start, the stable version copies your settings from the development build once, and your scores stay put. Builds are labelled Nightly, Dev, RC or Stable.</p>
+    <p><strong>In the development builds only.</strong> A new sound set, FontDaw Tuned Drums, lists single kicks, toms and timpani under Kicks, Toms and Timpani; each plays at the written pitch. MS Basic's Timpani moves from Strings to Percussion (chromatic). Audio tracks are added like instruments. A possible crash after edits near fermatas in Continuous view (horizontal) is fixed, and the fix is to go into 0.1.2.</p>
+    <p>Still open: the Mixer can show only one strip for the first project after start. Reopening the project fixes it; the development builds have a fix. On the Mac, a button such as Play can stay pressed until you click elsewhere. I have run into this in MuseScore for a long time too, and this is the first time I am trying to fix it at its cause.</p>
+    <p><strong>What comes next.</strong> 0.1.3 is about editing large scores faster, by laying out and redrawing only what an edit changes. It also brings MuseScore's newest code.</p>
     <h2 id="20-november-2026-a-first-version-for-real-work">20 November 2026: a first version for real work</h2>
     <p><em>Release candidate 0.1.1 RC3 (261120110), 20 November 2026.</em></p>
     <p><strong>A version to work in.</strong> FontDaw now has a slow release branch next to the development one. Only tested changes go there, so a build from it can be used for real projects while new features are built elsewhere. Its first version, 0.1.1, is in testing and has been used for a full studio session.</p>
@@ -84,7 +101,7 @@
     </ul>
     <p><strong>What comes next.</strong> Audio tracks as parts of their own, then moving clips directly in the score.</p>
     <h2 id="16-november-2026-the-first-week">16 November 2026: the first week</h2>
-    <p><strong>The goal.</strong> FontDaw is meant to become a notation-first DAW. The score stays at the centre of the project. Around it we want audio tracks, recording and mixing, so that you can write music in standard notation and record, arrange and mix audio next to it in one program. Many DAWs treat notation as an extra. Many notation programs treat audio as an extra. We want to start from the score.</p>
+    <p><strong>The goal.</strong> FontDaw is meant to become a notation-first DAW. The score stays at the centre of the project. Around it I want audio tracks, recording and mixing, so that you can write music in standard notation and record, arrange and mix audio next to it in one program. Many DAWs treat notation as an extra. Many notation programs treat audio as an extra. I want to start from the score.</p>
     <p><strong>The groundwork.</strong> So far the work is plain groundwork, and not much of it is visible yet:</p>
     <ul>
       <li>The project builds, and its automated tests run and pass.</li>
@@ -93,7 +110,7 @@
       <li>Exporting each part of a score to its own audio file got faster, because the parts are now rendered in one pass. On Linux with four cores, a 12-part demo score took 46 seconds before and about 11 seconds now (exported to MP3 with the basic SoundFont). The result is close to the old export but not identical.</li>
       <li>The logos you see are placeholders. They mark the intent, and proper logos will replace them later.</li>
     </ul>
-    <p><strong>What comes next.</strong> A plan is written and work has not started. First a timeline that shows the score's parts and the audio tracks side by side, then editing audio clips on it with undo, then more audio formats and safer saving of large projects. After that we expect beat matching and recording. <a href="Status-and-roadmap.html">Status and roadmap</a> has the order.</p>
+    <p><strong>What comes next.</strong> A plan is written and work has not started. First a timeline that shows the score's parts and the audio tracks side by side, then editing audio clips on it with undo, then more audio formats and safer saving of large projects. After that I expect beat matching and recording. <a href="Status-and-roadmap.html">Status and roadmap</a> has the order.</p>
   </main>
   <nav id="wiki-nav" class="wiki-nav" aria-label="Wiki pages">
     <h2 class="nav-title">Wiki pages</h2>

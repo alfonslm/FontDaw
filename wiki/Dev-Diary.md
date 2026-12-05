@@ -1,8 +1,31 @@
 # Dev diary
 
-What we have done on FontDaw, newest first. One entry for a day with notable progress. We write what changed for a user, and what did not work or is still open. Nothing here is a promise.
+What I have done on FontDaw, newest first. One entry for a day with notable progress. I write what changed for a user, and what did not work or is still open. Nothing here is a promise.
 
 An entry about features that are only in development builds names the development build it describes. Once there are releases, entries name the release's version number instead.
+
+## 5 December 2026: 0.1.2 nearly ready
+
+*Release candidate 0.1.2 RC4 (261203131), 3 December 2026.*
+
+**0.1.2, the version for real work.** It is in its final test and not released yet. 0.1.1 was folded into it. New in 0.1.2:
+
+- **Plug-in delay compensation:** a plug-in that delays the sound no longer puts its track out of time.
+- **Peak hold:** mixer meters mark their highest level until you click a clip light.
+- **Safer saving:** crashes on saving scores with staff type changes are fixed, and affected scores are repaired on opening. A failed save leaves the file on disk as it was.
+- **Export headroom:** a 32-bit integer WAV format, and a warning when the mix peaks above 0 dBFS.
+- **Mix | Master** on the master strip: in Mastering, playback clips above 0 dB so you hear it.
+- **Views:** Page view shows the score as printed. The new Draft view and the Continuous views turn dark in the dark theme.
+- **Tempo map as MIDI:** export only a score's timing, to line up another program with it.
+- **Newer MuseScore code.** If you had set your own keys for staccato or a few similar commands, set them again.
+
+**Stable and development side by side.** The stable FontDaw and the test builds, FontDaw Development, keep separate settings and can run at once. On its first start, the stable version copies your settings from the development build once, and your scores stay put. Builds are labelled Nightly, Dev, RC or Stable.
+
+**In the development builds only.** A new sound set, FontDaw Tuned Drums, lists single kicks, toms and timpani under Kicks, Toms and Timpani; each plays at the written pitch. MS Basic's Timpani moves from Strings to Percussion (chromatic). Audio tracks are added like instruments. A possible crash after edits near fermatas in Continuous view (horizontal) is fixed, and the fix is to go into 0.1.2.
+
+Still open: the Mixer can show only one strip for the first project after start. Reopening the project fixes it; the development builds have a fix. On the Mac, a button such as Play can stay pressed until you click elsewhere. I have run into this in MuseScore for a long time too, and this is the first time I am trying to fix it at its cause.
+
+**What comes next.** 0.1.3 is about editing large scores faster, by laying out and redrawing only what an edit changes. It also brings MuseScore's newest code.
 
 ## 20 November 2026: a first version for real work
 
@@ -63,7 +86,7 @@ Still open: a large mix can still clip on its way out of the program. A clip lig
 
 ## 16 November 2026: the first week
 
-**The goal.** FontDaw is meant to become a notation-first DAW. The score stays at the centre of the project. Around it we want audio tracks, recording and mixing, so that you can write music in standard notation and record, arrange and mix audio next to it in one program. Many DAWs treat notation as an extra. Many notation programs treat audio as an extra. We want to start from the score.
+**The goal.** FontDaw is meant to become a notation-first DAW. The score stays at the centre of the project. Around it I want audio tracks, recording and mixing, so that you can write music in standard notation and record, arrange and mix audio next to it in one program. Many DAWs treat notation as an extra. Many notation programs treat audio as an extra. I want to start from the score.
 
 **The groundwork.** So far the work is plain groundwork, and not much of it is visible yet:
 
@@ -73,4 +96,4 @@ Still open: a large mix can still clip on its way out of the program. A clip lig
 - Exporting each part of a score to its own audio file got faster, because the parts are now rendered in one pass. On Linux with four cores, a 12-part demo score took 46 seconds before and about 11 seconds now (exported to MP3 with the basic SoundFont). The result is close to the old export but not identical.
 - The logos you see are placeholders. They mark the intent, and proper logos will replace them later.
 
-**What comes next.** A plan is written and work has not started. First a timeline that shows the score's parts and the audio tracks side by side, then editing audio clips on it with undo, then more audio formats and safer saving of large projects. After that we expect beat matching and recording. [Status and roadmap](Status-and-roadmap) has the order.
+**What comes next.** A plan is written and work has not started. First a timeline that shows the score's parts and the audio tracks side by side, then editing audio clips on it with undo, then more audio formats and safer saving of large projects. After that I expect beat matching and recording. [Status and roadmap](Status-and-roadmap) has the order.
