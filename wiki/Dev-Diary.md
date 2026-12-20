@@ -4,6 +4,18 @@ What I have done on FontDaw, newest first. One entry for a day with notable prog
 
 An entry about features that are only in development builds names the development build it describes. Once there are releases, entries name the release's version number instead.
 
+## 20 December 2026: faster note entry in long scores
+
+*Release candidate 0.1.3 RC4 (261220231), 20 December 2026.*
+
+**Entering notes in a long score no longer stalls.** In Continuous view, every note I entered in my working score, a long orchestral piece, froze the window for about three and a half seconds. Almost all of that time went into one small step of the layout. For every barline, FontDaw checked every text in the whole score to decide whether the barline should leave a gap behind it. Now each barline looks only at the texts close enough to touch it, and the gaps come out exactly as before. On the same score a note now takes about a quarter of a second, and undo is just as quick. Page view got faster too, from three quarters of a second to a quarter. This is a stop-gap. The bigger change, laying out only what an edit touches, is still being built.
+
+**0.1.3 now includes everything in 0.1.2.** The 0.1.3 test builds have all of 0.1.2's work: the crash fixes, Page and Draft view, plug-in delay compensation, peak hold, and the repair of affected scores on opening. On top of that come the new keyboard shortcut layouts and a fix for a crash when a score was closed just as playback started.
+
+Still open: on the Mac, a MIDI keyboard plugged in after FontDaw has started is not picked up until the next start, and quitting with two windows and a floating panel open can crash.
+
+**What comes next.** If RC4 holds up in daily use, it becomes 0.1.3. After that comes the layout work that updates only what an edit changes.
+
 ## 5 December 2026: 0.1.2 nearly ready
 
 *Release candidate 0.1.2 RC4 (261203131), 3 December 2026.*
