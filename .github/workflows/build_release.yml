@@ -5,13 +5,14 @@
 # - build mode "testing", as MuseScore builds betas and release candidates: no "Development" in
 #   the name, no developer tools or Diagnostics menu (Help keeps its Diagnostics submenu, as in
 #   MuseScore's releases), and the normal FontDaw settings folder; the macOS app is "FontDaw.app";
-# - the version label (for example "Public RC1") is set from the workflow input or the tag;
+# - the version label (for example "Public RC1" or "Public RC1 Beta") is set from the workflow input
+#   or the tag;
 # - no code signing (macOS is signed ad hoc), no notarisation, no crash reporter, no translation
 #   download, no Muse Group services;
 # - GitHub-hosted runners (free for public repositories).
 #
-# Start it by pushing a tag such as v0.1.1-public-rc1, or by hand: Actions -> this workflow ->
-# Run workflow. The release notes come from .github/release-notes/<tag>.md.
+# Start it by pushing a tag such as v0.1.1-public-rc1 or v0.1.3-public-rc1-beta, or by hand:
+# Actions -> this workflow -> Run workflow. The release notes come from .github/release-notes/<tag>.md.
 # The release is published when the macOS build passed its smoke test. Linux and Windows are
 # attached when theirs passed; a failed Linux or Windows build does not block the release, and the
 # release job's summary lists what is missing.
@@ -25,15 +26,15 @@ on:
     inputs:
       tag:
         description: 'Release tag to create or update, for example v0.1.1-public-rc1'
-        default: 'v0.1.2-public-rc1'
+        default: 'v0.1.3-public-rc1-beta'
         required: true
       label:
         description: 'Version label shown in About, for example "Public RC1"'
-        default: 'Public RC1'
+        default: 'Public RC1 Beta'
         required: true
       title:
         description: 'Release title'
-        default: 'FontDaw 0.1.2 Public RC1'
+        default: 'FontDaw 0.1.3 Public RC1 Beta'
         required: true
       macos_runner:
         description: 'macOS runner image (macos-15 if macos-26 gets no runner; the icon needs Xcode 26 or later)'
@@ -78,9 +79,11 @@ jobs:
         set -euo pipefail
         if [ "$EVENT_NAME" == "push" ]; then
           TAG="$REF_NAME"
-          # v0.1.1-public-rc1 -> "Public RC1", "FontDaw 0.1.1 Public RC1"
-          if ! [[ "$TAG" =~ ^v([0-9]+\.[0-9]+\.[0-9]+)-public-rc([0-9]+)$ ]]; then echo "::error::bad tag: $TAG"; exit 1; fi
+          # v0.1.1-public-rc1 -> "Public RC1", "FontDaw 0.1.1 Public RC1";
+          # v0.1.3-public-rc1-beta -> "Public RC1 Beta", "FontDaw 0.1.3 Public RC1 Beta"
+          if ! [[ "$TAG" =~ ^v([0-9]+\.[0-9]+\.[0-9]+)-public-rc([0-9]+)(-beta)?$ ]]; then echo "::error::bad tag: $TAG"; exit 1; fi
           LABEL="Public RC${BASH_REMATCH[2]}"
+          if [ -n "${BASH_REMATCH[3]}" ]; then LABEL="${LABEL} Beta"; fi
           TITLE="FontDaw ${BASH_REMATCH[1]} ${LABEL}"
         else
           TAG="$IN_TAG"; LABEL="$IN_LABEL"; TITLE="$IN_TITLE"
@@ -225,10 +228,12 @@ jobs:
         # display. macOS has no timeout(1); perl's alarm stops a hang after 60 s.
         OUT="$(perl -e 'alarm 60; exec @ARGV' "$APP/Contents/MacOS/fontdaw" --long-version 2>/dev/null)"
         echo "$OUT"
-        grep -q "^FontDaw; Version ${RELEASE_VERSION}:${BUILD_NUMBER};" <<<"$OUT" || { echo "::error::unexpected version output"; exit 1; }
+        # From 0.1.3 the source prints the label after the version ("0.1.3-Public RC1 Beta:<build>"),
+        # as About does; earlier sources print the version alone. The same check in all three jobs.
+        grep -qE "^FontDaw; Version ${RELEASE_VERSION}(-${RELEASE_LABEL})?:${BUILD_NUMBER};" <<<"$OUT" || { echo "::error::unexpected version output"; exit 1; }
         # The label is not printed on the command line (it shows in About); check it is built in.
         grep -aq "${RELEASE_LABEL}" "$APP/Contents/MacOS/fontdaw" || { echo "::error::label ${RELEASE_LABEL} is not in the binary"; exit 1; }
-        if grep -aq "Unstable Prerelease" <<<"$OUT"; then echo "::error::this is a development build"; exit 1; fi
+        if grep -aqi "Unstable prerelease" <<<"$OUT"; then echo "::error::this is a development build"; exit 1; fi
 
     - name: Checksum
       working-directory: release
@@ -324,7 +329,7 @@ jobs:
         test -n "$BIN" || { echo "::error::no fontdaw binary in the AppImage"; exit 1; }
         OUT="$(QT_QPA_PLATFORM=offscreen timeout 60 "$WORK/squashfs-root/AppRun" --long-version 2>/dev/null)"
         echo "$OUT"
-        grep -q "^FontDaw; Version ${RELEASE_VERSION}:${BUILD_NUMBER};" <<<"$OUT" || { echo "::error::unexpected version output"; exit 1; }
+        grep -qE "^FontDaw; Version ${RELEASE_VERSION}(-${RELEASE_LABEL})?:${BUILD_NUMBER};" <<<"$OUT" || { echo "::error::unexpected version output"; exit 1; }
         grep -aq "${RELEASE_LABEL}" "$BIN" || { echo "::error::label ${RELEASE_LABEL} is not in the binary"; exit 1; }
 
     - name: Checksum
@@ -416,7 +421,7 @@ jobs:
         timeout 60 "$EXE" --long-version > "$WORK/out.txt" 2>/dev/null
         OUT="$(tr -d '\r' < "$WORK/out.txt")"
         echo "$OUT"
-        grep -q "^FontDaw; Version ${RELEASE_VERSION}:${BUILD_NUMBER};" <<<"$OUT" || { echo "::error::unexpected version output"; exit 1; }
+        grep -qE "^FontDaw; Version ${RELEASE_VERSION}(-${RELEASE_LABEL})?:${BUILD_NUMBER};" <<<"$OUT" || { echo "::error::unexpected version output"; exit 1; }
         grep -aq "${RELEASE_LABEL}" "$EXE" || { echo "::error::label ${RELEASE_LABEL} is not in the binary"; exit 1; }
 
     # The installer (WiX, as in the source's own Windows build) is optional: if it fails, the
