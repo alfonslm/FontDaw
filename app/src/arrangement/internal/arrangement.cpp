@@ -650,7 +650,7 @@ bool mu::arrangement::sameHistory(const TrackList& a, const TrackList& b)
             if (!samePosition || ca.id != cb.id || ca.asset != cb.asset || ca.name != cb.name
                 || ca.sourceOffset.raw() != cb.sourceOffset.raw() || ca.length.raw() != cb.length.raw()
                 || ca.gainDb != cb.gainDb || !(ca.fadeIn == cb.fadeIn) || !(ca.fadeOut == cb.fadeOut)
-                || ca.muted != cb.muted || ca.sourceTempoBpm != cb.sourceTempoBpm) {
+                || ca.muted != cb.muted || ca.timeLeftBelow != cb.timeLeftBelow || ca.sourceTempoBpm != cb.sourceTempoBpm) {
                 return false;
             }
         }

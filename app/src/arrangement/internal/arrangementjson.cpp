@@ -155,6 +155,9 @@ JsonObject clipToJson(const mu::arrangement::AudioClip& c, TimeBase timeBase)
     if (c.muted) {
         o.set("muted", true);
     }
+    if (c.timeLeftBelow) {
+        o.set("timeLeftBelow", true); // FD-124; absent: above. FontDaw 0.1 ignores it and drops it on save
+    }
     if (c.sourceTempoBpm > 0.0) {
         o.set("sourceTempoBpm", c.sourceTempoBpm);
     }
@@ -268,6 +271,7 @@ RetVal<mu::arrangement::AudioClip> clipFromJson(const JsonObject& o, TimeBase ti
     c.fadeIn = fadeFromJson(o.value("fadeIn").toObject());
     c.fadeOut = fadeFromJson(o.value("fadeOut").toObject());
     c.muted = o.value("muted", false).toBool();
+    c.timeLeftBelow = o.value("timeLeftBelow", false).toBool();
     c.sourceTempoBpm = std::max(0.0, o.value("sourceTempoBpm", 0.0).toDouble());
     return RetVal<mu::arrangement::AudioClip>::make_ok(c);
 }

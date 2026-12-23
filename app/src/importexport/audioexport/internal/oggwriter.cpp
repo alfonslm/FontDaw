@@ -29,11 +29,6 @@ using namespace mu::iex::audioexport;
 using namespace muse;
 using namespace muse::io;
 
-Ret OggWriter::write(notation::INotationPtr notation, io::IODevice& destinationDevice, const Options&)
-{
-    return doWriteAndWait(notation, destinationDevice, soundTrackFormat());
-}
-
 SoundTrackFormat OggWriter::soundTrackFormat() const
 {
     return SoundTrackFormat {

@@ -53,6 +53,8 @@ target_sources(arrangement PRIVATE
     internal/arrangementundo.cpp
     internal/arrangementundo.h
     internal/audiopart.cpp
+    internal/audiopartrule.cpp
+    internal/audiopartrule.h
     internal/barshift.cpp
     internal/barshift.h
     internal/audiopart.h

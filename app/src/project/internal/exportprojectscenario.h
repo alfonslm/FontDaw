@@ -71,6 +71,8 @@ public:
                                                  bool askAboutClipping = false,
                                                  bool withMidiTempoMap = false) const override;
 
+    muse::async::Channel<muse::io::path_t> fileExported() const override;
+
     const ExportInfo& exportInfo() const override;
     void setExportInfo(const ExportInfo& exportInfo) override;
 
@@ -88,8 +90,9 @@ private:
 
     struct ExportFile {
         muse::io::path_t path;
-        std::function<muse::Ret(muse::io::IODevice&)> exportFunction;
-        notation::INotationPtr notation = nullptr; // FontDaw: set for PER_PART, used by the batch part export
+        notation::INotationPtrList notations; // one notation, or a list of them if it is multi-part
+        bool isMultiPart = false;
+        INotationWriter::Options options;
     };
 
     struct ExportState;
@@ -108,9 +111,9 @@ private:
     muse::io::path_t completeExportPath(const muse::io::path_t& basePath, notation::INotationPtr notation, bool isMain,
                                         bool isExportingOnlyOneScore, int pageIndex = -1) const;
 
-    std::vector<ExportFile> exportFiles(const notation::INotationPtrList& notations, const muse::io::path_t& destinationPath,
-                                        INotationWriterPtr writer, INotationWriter::UnitType unitType, bool isCreatingOnlyOneFile,
-                                        bool withMidiTempoMap = false) const;
+    std::vector<ExportFile> makeExportFiles(const notation::INotationPtrList& notations, const muse::io::path_t& destinationPath,
+                                            INotationWriter::UnitType unitType, bool isCreatingOnlyOneFile,
+                                            bool withMidiTempoMap = false) const;
 
     void startNextExportLater() const;
     void startExport(const notation::INotationPtrList& notations, const muse::io::path_t& destinationPath,
@@ -132,7 +135,10 @@ private:
     bool removeFileWithRetry(const muse::io::path_t& path) const;
     void continueExportLater(const ExportStatePtr& state) const;
 
-    muse::Ret writeFile(const ExportFile& file) const;
+    muse::async::Promise<muse::Ret> writeFile(const INotationWriterPtr& writer, const ExportFile& file) const;
+
+    //! Returns true if the export should go on with the next file
+    bool onFileWritten(const ExportStatePtr& state, const muse::Ret& ret) const;
 
     //! NOTE FontDaw: used for writers that support INotationWriter::supportsBatchPartExport(): writes the
     //! confirmed files of the state in a single writer->writeParts() call instead of one write() per notation
@@ -152,6 +158,7 @@ private:
 
     mutable muse::Progress m_exportProgress;
     mutable ExportFilesProgress m_exportFilesProgress;
+    mutable muse::async::Channel<muse::io::path_t> m_fileExported;
     ExportInfo m_exportInfo;
 
     mutable std::deque<std::function<void()> > m_pendingExports;

@@ -71,28 +71,9 @@ Part* addAudioPart(Score* score, const muse::String& trackName)
 
     score->undoInsertPart(part, score->parts().size());
 
-    // Only settings MuseScore already has and saves (07-first-step.md, section 2)
-    StaffType staffType = *StaffType::preset(StaffTypes::STANDARD);
-    staffType.setGenClef(false);
-    staffType.setGenKeysig(false);
-    staffType.setGenTimesig(false);
-    staffType.setInvisible(true);
-
     Staff* staff = Factory::createStaff(part);
-    staff->setStaffType(Fraction(0, 1), staffType);
-    staff->setHideWhenEmpty(AutoOnOff::OFF); // until S3 hides it where no clip sounds
-
     score->undoInsertStaff(staff, 0, /*createRests*/ true);
-
-    const track_idx_t firstTrack = staff->idx() * VOICES;
-    for (Segment* s = score->firstSegment(SegmentType::ChordRest); s; s = s->next1(SegmentType::ChordRest)) {
-        for (voice_idx_t v = 0; v < VOICES; ++v) {
-            EngravingItem* item = s->element(firstTrack + v);
-            if (item && item->isRest() && item->visible()) {
-                item->undoChangeProperty(Pid::VISIBLE, false);
-            }
-        }
-    }
+    applyAudioStaffSettings(score, part); // the one code path, shared with EditPart::appendStaves
 
     return part;
 }
@@ -120,6 +101,21 @@ std::vector<const Part*> resolveAudioParts(const Score* score, const TrackList& 
             taken.push_back(part);
         }
         result.push_back(part);
+    }
+    return result;
+}
+
+std::vector<const Part*> audioPartsWithoutTrack(const Score* score, const TrackList& tracks)
+{
+    std::vector<const Part*> result;
+    if (!score) {
+        return result;
+    }
+    const std::vector<const Part*> shown = resolveAudioParts(score, tracks);
+    for (const Part* part : score->parts()) {
+        if (isAudioPart(part) && std::find(shown.begin(), shown.end(), part) == shown.end()) {
+            result.push_back(part);
+        }
     }
     return result;
 }

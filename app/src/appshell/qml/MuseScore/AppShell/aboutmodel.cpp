@@ -54,8 +54,9 @@ QString AboutModel::appName() const
 QString AboutModel::museScoreVersion() const
 {
     QString version = fontDawDisplayVersion(application().get());
+    // FontDaw: no "for" before the version, which already carries the build's label (FD-241)
     return application()->unstable()
-           ? muse::qtrc("appshell/about", "Unstable prerelease for %1").arg(version)
+           ? muse::qtrc("appshell/about", "Unstable prerelease %1").arg(version)
            : version;
 }
 

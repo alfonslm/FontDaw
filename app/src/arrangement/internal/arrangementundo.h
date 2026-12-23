@@ -23,6 +23,7 @@
 #include <memory>
 
 #include "../iarrangementundo.h"
+#include "audiopartrule.h"
 #include "barshift.h"
 #include "../arrangementtypes.h"
 
@@ -93,13 +94,14 @@ private:
     //! one is shown, so that view's Undo menu and history panel update), else the master's.
     mu::notation::INotationUndoStackPtr undoStackFor(const mu::notation::IMasterNotationPtr& master) const;
 
-    //! FD-151: watches the target score's transactions; registered on it by setTarget and
+    //! FD-151 and S2: watch the target score's transactions; registered on it by setTarget and
     //! setScoreForTests, removed from the old one while that can still be reached
     void observe(mu::engraving::MasterScore* score);
 
     std::weak_ptr<mu::notation::IMasterNotation> m_masterNotation;
     mu::engraving::MasterScore* m_scoreForTests = nullptr;
     std::unique_ptr<BarShift> m_barShift;
+    std::unique_ptr<AudioPartRule> m_audioPartRule; // S2: registered before m_barShift (observe())
     mu::engraving::MasterScore* m_observed = nullptr; // compared only, never dereferenced unless reachable
     int m_recording = 0; // a counter: an edit can be recorded while another one is (FD-151's shift)
 };

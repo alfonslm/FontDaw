@@ -380,7 +380,7 @@ TEST_F(Engraving_StaffTypeChangeDuplicateTests, PairInAScoreWithAPart)
     check(score.get(), 2, "insert undone");
 }
 
-// FontDaw (FD-228): a split or join keeps the old bar, with its change, in the undo history. A bar
+// FontDaw (FD-296 dangling-staff-types): a split or join keeps the old bar, with its change, in the undo history. A bar
 // inserted before it replaced the staff's entry; undoing the split brought back a change that
 // pointed at the freed entry. No duplicates are needed for this.
 TEST_F(Engraving_StaffTypeChangeDuplicateTests, SplitThenInsertBeforeThenUndoBoth)
@@ -428,7 +428,7 @@ TEST_F(Engraving_StaffTypeChangeDuplicateTests, JoinThenInsertBeforeThenUndoBoth
     score->transactionManager()->transaction(TranslatableString::untranslatable("Staff type change tests"), [&](auto& tx) {
         SplitJoinMeasure::joinMeasures(tx, score.get(), tick1, tick2);
     });
-    // [THEN] The joined bar keeps the change of its first bar (a join used to drop it, FD-228)
+    // [THEN] The joined bar keeps the change of its first bar (a join used to drop it, FD-296)
     check(score.get(), 1, "joined");
 
     score->startCmd(TranslatableString::untranslatable("Staff type change tests"));
@@ -446,7 +446,7 @@ TEST_F(Engraving_StaffTypeChangeDuplicateTests, JoinThenInsertBeforeThenUndoBoth
     check(score.get(), 1, "insert redone");
 }
 
-// FontDaw (FD-228): staff type changes do not end a multimeasure rest. The change in the rest's last
+// FontDaw (FD-296): staff type changes do not end a multimeasure rest. The change in the rest's last
 // bar is moved onto the rest measure (the first bar's tick) and back, which can erase the entry of
 // the first bar's own change.
 TEST_F(Engraving_StaffTypeChangeDuplicateTests, ChangesInsideAMultimeasureRest)
@@ -489,7 +489,7 @@ TEST_F(Engraving_StaffTypeChangeDuplicateTests, ChangesInsideAMultimeasureRest)
     EXPECT_TRUE(score->staff(0)->isStaffTypeStartFrom(score->crMeasure(NUM_MEASURES - 1)->tick()));
 }
 
-// FontDaw (FD-228): a join deleted its bars with moveStaffTypeChanges on, which moved the entries of
+// FontDaw (FD-296): a join deleted its bars with moveStaffTypeChanges on, which moved the entries of
 // later changes back by the joined bar's length, then inserted the joined bar without moving them
 // forward again: a later bar's change pointed at an entry at the wrong tick, and a bar inserted
 // before re-pointed only the change in the bar at that tick, leaving the later one dangling.

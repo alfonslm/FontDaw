@@ -100,7 +100,7 @@ TEST(PointerTools_RingMenuTablesTests, IconsAreDistinctAndNeverNone)
 
 TEST(PointerTools_RingMenuTablesTests, TheThreeCommandsWithoutAnIconHaveAnOverride)
 {
-    for (const Command& command : { ADD_HAIRPIN_COMMAND, ADD_HAIRPIN_REVERSE_COMMAND, AddTripletCommand::id }) {
+    for (const Command& command : { AddHairpinCrescendoCommand::id, AddHairpinDiminuendoCommand::id, AddTripletCommand::id }) {
         EXPECT_EQ(infoOf(command).decoration.iconCode, IconCode::Code::NONE) << command.toString();
         bool overridden = false;
         for (const RingEntry& entry : severalNotesRingTable()) {
@@ -117,7 +117,7 @@ TEST(PointerTools_RingMenuTablesTests, OnlyTheEngravingSymbolsHaveNoName)
 {
     const std::set<Command> engraving {
         ToggleSforzatoCommand::id, ToggleStaccatoCommand::id, ToggleTenutoCommand::id, ToggleTieCommand::id,
-        AddSlurCommand::id, ADD_HAIRPIN_COMMAND, ADD_HAIRPIN_REVERSE_COMMAND, AddTripletCommand::id
+        AddSlurCommand::id, AddHairpinCrescendoCommand::id, AddHairpinDiminuendoCommand::id, AddTripletCommand::id
     };
 
     int withoutName = 0;

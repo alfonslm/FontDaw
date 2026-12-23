@@ -235,6 +235,8 @@ bool EditTimeSig::rewriteMeasures(Transaction& tx, Score* score, Measure* startM
     if (!range.write(score->masterScore(), startMeasure->tick())) {
         return false;
     }
+    // FontDaw (FD-328 added-bar-part-voice)
+    score->masterScore()->fillEmptyVoiceOneOfParts(startMeasure->tick(), startMeasure->tick() + newDuration);
 
     for (Score* s : score->scoreList()) {
         s->connectTies(true);

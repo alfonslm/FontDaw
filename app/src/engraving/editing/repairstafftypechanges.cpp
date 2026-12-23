@@ -72,7 +72,7 @@ StaffTypeChange* ownChange(const Measure* m, staff_idx_t staffIdx, const Engravi
     return nullptr;
 }
 
-//! The change gets an owned copy of its type, as a change off a measure must (FD-228, M2, N3).
+//! The change gets an owned copy of its type, as a change off a measure must (FD-296 dangling-staff-types, M2, N3).
 void ownCopy(StaffTypeChange* stc)
 {
     if (stc->staffType()) {
@@ -81,7 +81,7 @@ void ownCopy(StaffTypeChange* stc)
 }
 
 //! Points the change at its staff's entry at `tick`, inserting it from the change's own copy if there is
-//! none (FD-228's attachStaffTypeChanges). No rescale: Staff::setStaffType does not rescale.
+//! none (FD-296's attachStaffTypeChanges). No rescale: Staff::setStaffType does not rescale.
 void attach(StaffTypeChange* stc, const Fraction& tick)
 {
     Staff* staff = stc->staff();

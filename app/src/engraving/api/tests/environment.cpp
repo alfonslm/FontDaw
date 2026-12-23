@@ -20,6 +20,7 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
+#include "engraving/dom/fontdawaudiotemplate.h"
 #include "testing/environment.h"
 
 #include "draw/drawmodule.h"
@@ -48,5 +49,6 @@ static muse::testing::SuiteEnvironment engraving_api_se(
 
     // Load instrument templates for tests that need them
     mu::engraving::loadInstrumentTemplates(":/engraving/instruments/instruments.xml");
+    mu::engraving::registerAudioTrackTemplate(); // FontDaw: as the app does (InstrumentsRepository::load)
 }
     );

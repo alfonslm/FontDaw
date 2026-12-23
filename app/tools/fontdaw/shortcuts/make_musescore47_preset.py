@@ -19,6 +19,12 @@ the map of v1 action codes to v2 commands (src/app/configs/data/fontdaw/v1-comma
   report says so. Each entry needs "scope" and "sequences" or the generator stops; the command
   is added with that scope if the base lacks it (a base command must have the same scope);
 - a v1 standard key (<std>) takes the base's keys for that command, upstream's own conversion;
+- keys are per command and scope: a v1 code goes to its command's first scope in the base, or to the
+  scope the map file's "code_scopes" gives it (e.g. the tablature durations, NOTATION_TAB);
+- a command the base lists in more than one scope (since upstream's 4 December 2026 commands, the
+  durations in NOTATION and NOTATION_TAB) is left out of the preset: shortcuts v2 merges a diff by
+  command only, so a diff entry for it would move all its keys to one scope. Such a command keeps the
+  base's keys in each scope; where they differ from 4.7 the report says so as a note;
 - one file per platform: shortcuts_musescore47.json and shortcuts_musescore47_mac.json (macOS has
   its own platform diff and its own 4.7 file). The build packs the one for its platform.
 
@@ -93,11 +99,26 @@ def platform_base(base, platform):
     return merge(read_json(diff), base) if diff else base
 
 
-def wanted_keys(xml, cmap, base, additions):
-    """The 4.7 keys per command. A v1 standard key (<std>, expanded by Qt at run time) takes the
-    base's sequences, which are upstream's own conversion of it. The reviewed additions keep their
-    base keys."""
-    base_seqs = {s["command"]: s["sequences"] for s in base}
+def base_scopes(base):
+    """command -> its scopes in the base, in file order"""
+    out = {}
+    for s in base:
+        out.setdefault(s["command"], []).append(s["scope"])
+    return out
+
+
+def multi_scope(base):
+    """the commands the base lists in more than one scope"""
+    return {cmd for cmd, sc in base_scopes(base).items() if len(sc) > 1}
+
+
+def wanted_keys(xml, cmap, base, additions, scopes, code_scopes):
+    """The 4.7 keys per (command, scope). A v1 standard key (<std>, expanded by Qt at run time) takes
+    the base's sequences, which are upstream's own conversion of it. The reviewed additions keep their
+    base keys. The scope is the one "code_scopes" gives the code, else the command's first scope in
+    the base, else the one chosen by hand in "scopes" (None if there is none: reported as missing)."""
+    bscopes = base_scopes(base)
+    base_seqs = {(s["command"], s["scope"]): s["sequences"] for s in base}
     wanted, autorepeat, lost = {}, {}, []
     for code, (seqs, ar, std) in xml.items():
         cmd = cmap.get(code)
@@ -105,33 +126,37 @@ def wanted_keys(xml, cmap, base, additions):
             if seqs or std:
                 lost.append(code)
             continue
+        scope = code_scopes.get(code) or (bscopes[cmd][0] if cmd in bscopes else scopes.get(cmd))
+        key = (cmd, scope)
         if std:
-            if not base_seqs.get(cmd):
+            if not base_seqs.get(key):
                 lost.append(f"{code} (standard key {std}: the base has no keys for {cmd})")
-            seqs = seqs + base_seqs.get(cmd, [])
-        acc = wanted.setdefault(cmd, [])
+            seqs = seqs + base_seqs.get(key, [])
+        acc = wanted.setdefault(key, [])
         acc += [s for s in seqs if s not in acc]
         autorepeat[cmd] = autorepeat.get(cmd, True) and ar
     for cmd in additions:
-        if cmd in wanted:
-            lost.append(f"{cmd} is a 4.7 command, not an addition")
-        wanted[cmd] = list(base_seqs.get(cmd, []))
+        for scope in bscopes.get(cmd, [None]):
+            if (cmd, scope) in wanted:
+                lost.append(f"{cmd} is a 4.7 command, not an addition")
+            wanted[(cmd, scope)] = list(base_seqs.get((cmd, scope), []))
     return wanted, autorepeat, lost
 
 
-def make_preset(base, wanted, autorepeat, scopes):
-    """every base command, then the 4.7 commands the base lacks"""
+def make_preset(base, wanted, autorepeat):
+    """every base command but those in several scopes, then the 4.7 commands the base lacks"""
     known = {s["command"] for s in base}
-    entries = [{"scope": s["scope"], "command": s["command"], "sequences": wanted.get(s["command"], []),
-                "autorepeat": autorepeat.get(s["command"], s["autorepeat"])} for s in base]
+    several = multi_scope(base)
+    entries = [{"scope": s["scope"], "command": s["command"], "sequences": wanted.get((s["command"], s["scope"]), []),
+                "autorepeat": autorepeat.get(s["command"], s["autorepeat"])} for s in base if s["command"] not in several]
     missing = []
-    for cmd, seqs in wanted.items():
+    for (cmd, scope), seqs in wanted.items():
         if cmd in known or not seqs:
             continue
-        if cmd not in scopes:
+        if scope is None:
             missing.append(cmd)
             continue
-        entries.append({"scope": scopes[cmd], "command": cmd, "sequences": seqs,
+        entries.append({"scope": scope, "command": cmd, "sequences": seqs,
                         "autorepeat": autorepeat.get(cmd, True)})
     return entries, missing
 
@@ -185,31 +210,37 @@ def write_preset(entries, path):
 
 
 def check(base, preset, wanted, label, fontdaw=None):
+    """problems, and notes on the commands in several scopes, which keep the base's keys"""
     fontdaw = fontdaw or {}
     resolved = merge(preset, base)
-    problems = []
-    by_cmd = {s["command"]: s for s in resolved}
+    several = multi_scope(base)
+    problems, notes = [], []
+    by_key = {(s["command"], s["scope"]): s for s in resolved}
+    by_cmd = {s["command"]: s for s in resolved if s["command"] not in several}
+    for cmd in several:
+        if [s["scope"] for s in resolved if s["command"] == cmd] != base_scopes(base)[cmd]:
+            problems.append(f"{label}: {cmd}: does not keep its scopes {base_scopes(base)[cmd]}")
     for cmd, e in fontdaw.items():
         got = by_cmd.get(cmd)
         if not got or got["scope"] != e["scope"] or sorted(got["sequences"]) != sorted(e["sequences"]):
             problems.append(f"{label}: {cmd}: FontDaw key wanted {e['sequences']} in {e['scope']}, "
                             f"gets {got and (got['sequences'], got['scope'])}")
-    for cmd, seqs in wanted.items():
-        got = by_cmd.get(cmd, {}).get("sequences", [])
+    for (cmd, scope), seqs in wanted.items():
+        got = by_key.get((cmd, scope), {}).get("sequences", [])
         if cmd in fontdaw:
             continue
         if sorted(got) != sorted(seqs):
-            problems.append(f"{label}: {cmd}: wanted {seqs}, gets {got}")
-    for cmd, s in by_cmd.items():
-        if cmd not in wanted and cmd not in fontdaw and s["sequences"]:
-            problems.append(f"{label}: {cmd}: not a 4.7 key, gets {s['sequences']}")
+            (notes if cmd in several else problems).append(f"{label}: {cmd} in {scope}: wanted {seqs}, gets {got}")
+    for (cmd, scope), s in by_key.items():
+        if (cmd, scope) not in wanted and cmd not in fontdaw and s["sequences"]:
+            (notes if cmd in several else problems).append(f"{label}: {cmd} in {scope}: not a 4.7 key, gets {s['sequences']}")
     seen = {}
     for s in resolved:
         for q in s["sequences"]:
             other = seen.setdefault((s["scope"], q), s["command"])
             if other != s["command"]:
                 problems.append(f"{label}: {q} in scope {s['scope']} on both {other} and {s['command']}")
-    return problems
+    return problems, notes
 
 
 def shortcut_availability():
@@ -267,21 +298,25 @@ def main():
     mapdata = json.loads(MAP.read_text(encoding="utf-8"))
     cmap, scopes = mapdata["map"], mapdata.get("scopes", {})
     additions = mapdata.get("additions", {})
+    code_scopes = mapdata.get("code_scopes", {})
     base = read_json(DATA / "shortcuts.json")
     fontdaw, problems = read_fontdaw_keys(mapdata.get("fontdaw_keys", {}))
     lost = set()
+    notes = []
     for platform, label in (("other", "Linux/Windows"), ("mac", "macOS")):
         pbase = platform_base(base, platform)
-        wanted, autorepeat, lost_here = wanted_keys(read_xml(XML[platform]), cmap, pbase, additions)
+        wanted, autorepeat, lost_here = wanted_keys(read_xml(XML[platform]), cmap, pbase, additions, scopes, code_scopes)
         lost |= set(lost_here)
         if not only_check:
-            entries, missing = make_preset(pbase, wanted, autorepeat, scopes)
+            entries, missing = make_preset(pbase, wanted, autorepeat)
             for cmd in missing:
                 problems.append(f"{label}: {cmd} is not in the base; give it a scope in the map's 'scopes'")
             problems += [f"{label}: {p}" for p in add_fontdaw_keys(entries, pbase, fontdaw)]
             write_preset(entries, OUT[platform])
             print(f"wrote {OUT[platform].relative_to(ROOT)}")
-        problems += check(pbase, read_json(OUT[platform]), wanted, label, fontdaw)
+        checked, notes_here = check(pbase, read_json(OUT[platform]), wanted, label, fontdaw)
+        problems += checked
+        notes += notes_here
     for cmd in sorted(fontdaw):
         print(f"note: {cmd} has FontDaw's own keys {fontdaw[cmd]['sequences']} in {fontdaw[cmd]['scope']} "
               f"('fontdaw_keys'): not compared with the frozen 4.7 files")
@@ -304,6 +339,8 @@ def main():
             problems.append(code)
         else:
             print(f"note: no v2 command for the 4.7 key of '{code}' (see v1-commands.json 'unmapped')")
+    for n in notes:
+        print(f"note (base keys kept, the command is in several scopes): {n}")
     for p in problems:
         print(p)
     print(f"{len(problems)} problem(s)")

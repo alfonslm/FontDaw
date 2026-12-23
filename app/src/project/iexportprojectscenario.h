@@ -26,6 +26,7 @@
 
 #include "modularity/imoduleinterface.h"
 #include "async/promise.h"
+#include "async/channel.h"
 #include "types/ret.h"
 #include "notation/inotation_fwd.h"
 #include "inotationwriter.h"
@@ -67,6 +68,8 @@ public:
                                                          bool openDestinationFolderOnExport = false,
                                                          bool askAboutClipping = false,
                                                          bool withMidiTempoMap = false) const = 0;
+
+    virtual muse::async::Channel<muse::io::path_t> fileExported() const = 0;
 
     virtual const ExportInfo& exportInfo() const = 0;
     virtual void setExportInfo(const ExportInfo& exportInfo) = 0;

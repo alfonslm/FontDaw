@@ -438,10 +438,10 @@ public:
     void doUndoRemoveElement(EngravingItem*);
 
     Slur* addSlur(ChordRest* firstChordRest, ChordRest* secondChordRest, const Slur* slurTemplate);
-    TextBase* addText(TextStyleType type, EngravingItem* destinationElement = nullptr);
+    TextBase* addText(TextStyleType type, EngravingItem* destinationElement = nullptr, std::optional<PlacementV> placement = std::nullopt);
 
     void deleteItem(EngravingItem*);
-    // FontDaw (FD-228): moveStaffTypeChanges false for a join
+    // FontDaw (FD-296 dangling-staff-types): moveStaffTypeChanges false for a join
     void deleteMeasures(MeasureBase* firstMeasure, MeasureBase* lastMeasure, bool preserveTies = false, bool moveStaffTypeChanges = true);
     void restoreInitialKeySigAndTimeSig();
     void reconnectSlurs(MeasureBase* mbStart, MeasureBase* mbLast);
@@ -668,6 +668,9 @@ public:
 
     double utick2utime(int tick) const;
     int utime2utick(double utime) const;
+
+    /// For data stored in expanded uticks (e.g. automation curves). With repeats off, all passes map to the same time
+    double utickToPlayedTime(int utick, bool expandRepeats) const;
 
     const TempoTimeline& tempoTimeline() const;
     const TempoTimeline& tempoTimeline(bool expandRepeats) const;

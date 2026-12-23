@@ -36,9 +36,12 @@ public:
 
     MOCK_METHOD(Ret, setAdditionalShortcuts, (const std::string&, const ShortcutList&), (override));
 
+    MOCK_METHOD(void, setCommandScope, (const rcommand::Command&, const std::string&), (override));
+
     MOCK_METHOD(ShortcutList, shortcutsForSequence, (const std::string&), (const, override));
     MOCK_METHOD(const Shortcut&, shortcut, (const rcommand::Command&), (const, override));
     MOCK_METHOD(const Shortcut&, defaultShortcut, (const rcommand::Command&), (const, override));
+    MOCK_METHOD(const Shortcut&, defaultShortcut, (const rcommand::Command&, const std::string&), (const, override)); // FontDaw (FD-256)
 
     MOCK_METHOD(Ret, importFromFile, (const io::path_t&), (override));
     MOCK_METHOD(Ret, exportToFile, (const io::path_t&), (const, override));
@@ -52,6 +55,10 @@ public:
     MOCK_METHOD(bool, isPresetEdited, (const std::string&), (const, override));
     MOCK_METHOD(bool, canDeletePreset, (const std::string&), (const, override));
     MOCK_METHOD(void, deletePreset, (const std::string&), (override));
+
+    MOCK_METHOD(std::vector<PresetInfo>, presetInfos, (), (const, override));
+    MOCK_METHOD(RetVal<std::string>, savePresetAs, (const std::string&), (override));
+    MOCK_METHOD(async::Notification, presetsChanged, (), (const, override));
 
     MOCK_METHOD(void, reload, (bool), (override));
 };

@@ -2517,7 +2517,7 @@ EngravingItem* Read206::readArticulation(EngravingItem* parent, XmlReader& e, Re
             case SymId::fermataVeryLongAbove:
             case SymId::fermataVeryLongBelow: {
                 Fermata* fe = Factory::createFermata(ctx.dummy());
-                fe->setSymIdAndTimeStretch(sym);
+                fe->setFermataTypeAndTimeStretch(Fermata::fermataTypeFromSymId(sym));
                 el = fe;
             } break;
             default:
@@ -2555,7 +2555,7 @@ EngravingItem* Read206::readArticulation(EngravingItem* parent, XmlReader& e, Re
     // Special case for "no type" = ufermata, with missing subtype tag
     if (!el) {
         Fermata* f = Factory::createFermata(ctx.dummy());
-        f->setSymIdAndTimeStretch(sym);
+        f->setFermataTypeAndTimeStretch(Fermata::fermataTypeFromSymId(sym));
         el = f;
     }
     if (el->isFermata()) {
@@ -3275,7 +3275,7 @@ static void readStaffContent206(Score* score, XmlReader& e, ReadContext& ctx)
                 measure->setTimesig(f);
 
                 readMeasure206(measure, staff, e, ctx);
-                measure->checkMeasure(staff);
+                measure->checkMeasure(staff, true, /*reading*/ true); // FontDaw (FD-314 load-rest-over-note)
                 if (!measure->isMMRest()) {
                     score->measures()->append(measure);
                     if (m && m->mmRest()) {
@@ -3331,7 +3331,7 @@ static void readStaffContent206(Score* score, XmlReader& e, ReadContext& ctx)
                 }
                 ctx.setTick(measure->tick());
                 readMeasure206(measure, staff, e, ctx);
-                measure->checkMeasure(staff);
+                measure->checkMeasure(staff, true, /*reading*/ true); // FontDaw (FD-314 load-rest-over-note)
                 if (measure->isMMRest()) {
                     measure = ctx.lastMeasure()->nextMeasure();
                 } else {

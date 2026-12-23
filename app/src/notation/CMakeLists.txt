@@ -36,6 +36,7 @@ target_sources(notation PRIVATE
     inotationselectionfilter.h
     inotationselectionrange.h
     inotationautomation.h
+    iclipboard.h
     inotationinteraction.h
     inotationstyle.h
     inotationundostack.h
@@ -50,12 +51,15 @@ target_sources(notation PRIVATE
     iinstrumentsrepository.h
     inotationcommandscontroller.h
     inotationviewcontroller.h
+    iselectinstrumentscenario.h
 
     notationcommands.h
     notationcommandsenums.h
     notationtypes.h
     types/automationlane.h
+    types/editinputtypes.h
     types/instrumentstypes.h
+    types/mimedata.h
     types/loopboundaries.h
     types/noteinputtypes.h
     types/propertystyletypes.h
@@ -65,6 +69,15 @@ target_sources(notation PRIVATE
     types/tempo.h
     types/viewmode.h
     types/zoomtype.h
+
+    view/elementpopuptypes.cpp
+    view/elementpopuptypes.h
+    view/inotationviewconfiguration.h
+    view/outgoingdrag.h
+    view/viewcursor.h
+    view/viewtransform.cpp
+    view/viewtransform.h
+    view/viewtypes.h
 
     internal/excerptnotation.cpp
     internal/excerptnotation.h
@@ -135,6 +148,8 @@ target_sources(notation PRIVATE
     internal/searchcommandsparser.h
     internal/notationactioncontroller.cpp
     internal/notationactioncontroller.h
+    internal/perfdragaction.cpp # FontDaw (0.1.3 step 0)
+    internal/perfdragaction.h
     internal/notationcommandsregister.cpp
     internal/notationcommandsregister.h
     internal/notationcommandsstate.cpp
@@ -158,7 +173,7 @@ else()
     )
 endif()
 
-if(NOT OS_IS_WASM)
+if(NOT OS_IS_WASM AND MUSE_QT_SUPPORT)
     target_sources(notation PRIVATE
         internal/engravingfontscontroller.cpp
         internal/engravingfontscontroller.h
@@ -167,9 +182,9 @@ if(NOT OS_IS_WASM)
 endif()
 
 target_link_libraries(notation PRIVATE
-    Qt::Widgets # for QApplication::cursorFlashTime() in notationinteraction.cpp
     muse::draw
     engraving
+    fontdaw_perf # FontDaw (0.1.3 step 0)
 )
 
 if(MUE_BUILD_NOTATION_TESTS)

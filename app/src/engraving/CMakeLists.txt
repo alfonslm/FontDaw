@@ -73,6 +73,8 @@ target_sources(engraving PRIVATE
     iengravingfont.h
     iengravingfontsprovider.h
 
+    infrastructure/layoutwritetrap.cpp
+    infrastructure/layoutwritetrap.h
     infrastructure/imimedata.h
     infrastructure/mscio.h
     infrastructure/mscreader.cpp
@@ -114,6 +116,8 @@ target_sources(engraving PRIVATE
     editing/editautomationpoints.h
     editing/editbeam.cpp
     editing/editbeam.h
+    editing/editboxline.cpp
+    editing/editboxline.h
     editing/editstaffbrackets.cpp
     editing/editstaffbrackets.h
     editing/editcapo.cpp
@@ -497,13 +501,18 @@ if (MUE_BUILD_ENGRAVING_DEVTOOLS)
     target_compile_definitions(engraving PRIVATE MUE_BUILD_ENGRAVING_DEVTOOLS)
 endif()
 
+# FontDaw (0.1.3 step 0): the layout write trap exists only in the unit-test build
+if (BUILD_CONFIGURATION STREQUAL "UTEST")
+    target_compile_definitions(engraving PRIVATE FONTDAW_LAYOUT_TRAP=1)
+endif()
+
 
 target_include_directories(engraving PRIVATE
     infrastructure
     thirdparty/dtl
 )
 
-target_link_libraries(engraving PRIVATE muse::draw)
+target_link_libraries(engraving PRIVATE muse::draw fontdaw_perf) # FontDaw (0.1.3 step 0)
 
 if (MUSE_QT_SUPPORT)
     target_link_libraries(engraving PRIVATE Qt::Quick)

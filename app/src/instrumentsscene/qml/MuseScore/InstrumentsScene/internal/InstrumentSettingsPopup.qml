@@ -72,7 +72,8 @@ StyledPopupView {
             StyledTextLabel {
                 id: nameLabel
                 width: parent.width
-                text: qsTrc("layoutpanel/instrumentsettingspopup", "Instrument name")
+                text: settingsModel.isAudioPart ? qsTrc("layoutpanel/instrumentsettingspopup", "Track name")
+                                                : qsTrc("layoutpanel/instrumentsettingspopup", "Instrument name")
                 horizontalAlignment: Text.AlignLeft
             }
 
@@ -100,7 +101,8 @@ StyledPopupView {
             StyledTextLabel {
                 id: abbreviatureLabel
                 width: parent.width
-                text: qsTrc("layoutpanel/instrumentsettingspopup", "Abbreviated instrument name")
+                text: settingsModel.isAudioPart ? qsTrc("layoutpanel/instrumentsettingspopup", "Abbreviated name")
+                                                : qsTrc("layoutpanel/instrumentsettingspopup", "Abbreviated instrument name")
                 horizontalAlignment: Text.AlignLeft
             }
 
@@ -147,11 +149,14 @@ StyledPopupView {
             }
         }
 
-        SeparatorLine {}
+        // FontDaw S2: an audio track shows its names and Number only (picture 2c), and in a part
+        // score "Reset all formatting"
+        SeparatorLine { visible: !settingsModel.isAudioPart || !settingsModel.isMainScore }
 
         Column {
             width: parent.width
             spacing: 8
+            visible: !settingsModel.isAudioPart
 
             StyledTextLabel {
                 id: hideEmptyStavesLabel
@@ -209,7 +214,7 @@ StyledPopupView {
             }
         }
 
-        SeparatorLine {}
+        SeparatorLine { visible: !settingsModel.isAudioPart }
 
         Column {
             width: parent.width
@@ -223,7 +228,7 @@ StyledPopupView {
 
                 text: qsTrc("layoutpanel/instrumentsettingspopup", "Replace instrument")
 
-                visible: settingsModel.isMainScore
+                visible: settingsModel.isMainScore && !settingsModel.isAudioPart
 
                 onClicked: {
                     root.replaceInstrumentRequested()

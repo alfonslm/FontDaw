@@ -49,6 +49,9 @@ add_subdirectory(${MUSE_FRAMEWORK_SRC_PATH}/global global)
 set(DRAW_NO_INTERNAL ON)
 add_subdirectory(${MUSE_FRAMEWORK_SRC_PATH}/draw draw)
 
+# FontDaw (0.1.3 step 0): the scoped timers engraving links
+add_subdirectory(${MU_ROOT}/src/fslayout/perf fslayout_perf)
+
 set(ENGRAVING_NO_INTERNAL ON)
 set(ENGRAVING_NO_ACCESSIBILITY ON)
 add_subdirectory(${MU_ROOT}/src/engraving engraving)
@@ -57,6 +60,8 @@ add_subdirectory(${MU_ROOT}/src/importexport/guitarpro guitarpro)
 
 set(MUSICXML_NO_INTERNAL ON)
 add_subdirectory(${MU_ROOT}/src/importexport/musicxml musicxml)
+
+add_subdirectory(${MU_ROOT}/src/notation notation)
 
 add_executable(engraving_app
     fontproviderstub.cpp

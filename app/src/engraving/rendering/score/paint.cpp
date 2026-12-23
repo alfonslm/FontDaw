@@ -27,6 +27,8 @@
 #include "dom/page.h"
 #include "dom/engravingitem.h"
 
+#include "fslayout/perf/layouttimers.h" // FontDaw (0.1.3 step 0)
+
 #include "tdraw.h"
 #include "debugpaint.h"
 
@@ -149,7 +151,11 @@ void Paint::paintScore(Painter* painter, Score* score, const IScoreRenderer::Sco
                 disableClipping = true;
             }
 
-            std::vector<EngravingItem*> elements = page->items(drawRect.translated(-pagePos));
+            std::vector<EngravingItem*> elements; // FontDaw (0.1.3 step 0): outside the timer's block, so it times only items()
+            {
+                FD_PERF_TIMER(perfCollect, "paint.collect"); // FontDaw (0.1.3 step 0)
+                elements = page->items(drawRect.translated(-pagePos));
+            }
             paintItems(*painter, elements, opt);
 
             // FontDaw (Batch 2 S4): per-page hook for the audio staves

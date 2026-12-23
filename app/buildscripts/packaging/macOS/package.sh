@@ -200,6 +200,8 @@ else
     echo "No signing certificate configured; re-signing ad-hoc so the app can launch"
 
     # As above: signed here rather than by macdeployqt, which cannot see them.
+    # TODO(FontDaw 0.1.3 step 1, docs/fontdaw/design/fsharp-rewrite/07-build-and-packaging.md): libfontdawlayout.dylib
+    # lands in Contents/Frameworks, so this line signs it; check it with codesign --verify.
     find "${APP_PATH}/Contents/Frameworks" -maxdepth 1 -type f -name "*.dylib" \
         -exec codesign --force -s - {} +
 

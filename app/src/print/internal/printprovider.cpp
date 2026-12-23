@@ -63,7 +63,7 @@ Ret PrintProvider::printNotation(INotationPtr notation)
         LOGW() << "unable to clear printer margins";
     }
 
-    printerDev.setDocName(notation->projectWorkTitleAndPartName());
+    printerDev.setDocName(notation->projectWorkTitleAndPartName().toQString());
     printerDev.setOutputFormat(QPrinter::NativeFormat);
     printerDev.setFromTo(1, painting->pageCount());
 

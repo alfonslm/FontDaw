@@ -380,11 +380,11 @@ void NotationAutomationController::init()
         onCurrentNotationChanged();
     }, Asyncable::Mode::SetReplace /* FIXME */);
 
-    notationConfiguration()->scoreInversionChanged().onNotify(this, [this]() {
+    notationViewConfiguration()->scoreInversionChanged().onNotify(this, [this]() {
         updatePolylinesColors();
     }, Asyncable::Mode::SetReplace /* FIXME */);
 
-    notationConfiguration()->isOnlyInvertInDarkThemeChanged().onNotify(this, [this]() {
+    notationViewConfiguration()->isOnlyInvertInDarkThemeChanged().onNotify(this, [this]() {
         updatePolylinesColors();
     }, Asyncable::Mode::SetReplace /* FIXME */);
 
@@ -544,6 +544,7 @@ void NotationAutomationController::buildAndAddPolylineForStaffRegion(const Syste
         };
 
         if (completed) {
+            m_editedPointDataChannel.send(QPointF(), QString());
             m_currentlyEditedPolyline = nullptr;
 
             if (oldPointData.isPending) {
@@ -561,7 +562,7 @@ void NotationAutomationController::buildAndAddPolylineForStaffRegion(const Syste
             return;
         }
 
-        m_currentlyEditedPolyline = polyline;
+        updateEditedPoint(polyline, clampedX, y);
 
         // Live drag preview
         setPreviewPoint({ clampedX, y });
@@ -570,6 +571,7 @@ void NotationAutomationController::buildAndAddPolylineForStaffRegion(const Syste
     QObject::connect(polyline, &muse::uicomponents::PolylinePlot::pointAdded,
                      [this, key, polyline](qreal x, qreal y, bool completed) {
         if (completed) {
+            m_editedPointDataChannel.send(QPointF(), QString());
             m_currentlyEditedPolyline = nullptr;
             requestAddPoint(key, x, y, /*useCurveValue*/ true);
             rebuildPolylinePoints(key);
@@ -586,7 +588,7 @@ void NotationAutomationController::buildAndAddPolylineForStaffRegion(const Syste
             return;
         }
 
-        m_currentlyEditedPolyline = polyline;
+        updateEditedPoint(polyline, x, y);
 
         QVector<PointData> pointsData = data.pointsData;
 
@@ -777,7 +779,8 @@ void NotationAutomationController::applyPolylineColors(PolylinePlot* polyline, c
 
     // FontDaw (FD-174): Page view is always paper
     const bool pageView = currentNotation() && currentNotation()->viewMode() == ViewMode::PAGE;
-    const QColor foregroundColor = pageView ? notationConfiguration()->paperColor() : notationConfiguration()->foregroundColor();
+    const QColor foregroundColor = (pageView ? notationViewConfiguration()->paperColor()
+                                    : notationViewConfiguration()->foregroundColor()).toQColor();
 
     PolylinePointStyle* standard = polyline->standardPointStyle();
     standard->setCenterColor(foregroundColor);
@@ -898,7 +901,7 @@ QColor NotationAutomationController::inversionRelativeColor(const muse::ui::Them
 
     // FontDaw (FD-174): follow the view; Page view never inverts
     const bool inverted = mu::notation::fontdaw::viewInvertsScore(currentNotation() ? currentNotation()->viewMode() : ViewMode::PAGE,
-                                                                  notationConfiguration()->shouldInvertScore());
+                                                                  notationViewConfiguration()->shouldInvertScore());
 
     const muse::ui::ThemeList& themes = uiConfiguration()->themes();
     for (const muse::ui::ThemeInfo& theme : themes) {
@@ -1111,7 +1114,10 @@ void NotationAutomationController::processPendingChanges()
 
 void NotationAutomationController::deleteAllPolylines()
 {
-    m_currentlyEditedPolyline = nullptr;
+    if (m_currentlyEditedPolyline) {
+        m_editedPointDataChannel.send(QPointF(), QString());
+        m_currentlyEditedPolyline = nullptr;
+    }
 
     for (const auto& [key, data] : m_polylinesDataMap) {
         delete data.polyline;
@@ -1518,6 +1524,26 @@ muse::real_t NotationAutomationController::automationValueFromDisplay(Automation
     }
 
     return muse::real_t(displayValue);
+}
+
+void NotationAutomationController::updateEditedPoint(PolylinePlot* polyline, qreal x, qreal y)
+{
+    IF_ASSERT_FAILED(polyline && m_linesParent) {
+        return;
+    }
+
+    // x & y are normalized (0..1) relative to the polyline
+    const QPointF pointPos(x * polyline->width(), y * polyline->height());
+    const QPointF viewPos = polyline->mapToItem(m_linesParent, pointPos);
+    const QString val = QString::number(1.0 - y, 'f', 1); // TODO: Use the actual units of the edited parameter...
+
+    m_editedPointDataChannel.send(viewPos, val);
+    m_currentlyEditedPolyline = polyline;
+}
+
+muse::async::Channel<const QPointF&, const QString&> NotationAutomationController::editedPointDataChannel() const
+{
+    return m_editedPointDataChannel;
 }
 
 AutomationType NotationAutomationController::currentAutomationType() const

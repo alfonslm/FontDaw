@@ -56,6 +56,7 @@ void ArrangementSnapshotCommand::redo()
 ArrangementUndo::ArrangementUndo(const muse::modularity::ContextPtr& ctx)
     : muse::Contextable(ctx)
 {
+    m_audioPartRule = std::make_unique<AudioPartRule>([this]() { return std::shared_ptr<IArrangement>(arrangement()); }, this);
     m_barShift = std::make_unique<BarShift>([this]() { return std::shared_ptr<IArrangement>(arrangement()); }, this);
 }
 
@@ -78,12 +79,17 @@ void ArrangementUndo::observe(mu::engraving::MasterScore* score)
         reachable = master->masterScore() == m_observed ? m_observed : nullptr;
     }
     if (reachable && reachable->transactionManager()) {
+        reachable->transactionManager()->removeObserver(m_audioPartRule.get());
         reachable->transactionManager()->removeObserver(m_barShift.get());
     }
 
     m_observed = score;
+    m_audioPartRule->setScore(score);
     m_barShift->setScore(score);
     if (score && score->transactionManager()) {
+        // In this order (observers are called in the order they were added): a track the rule
+        // removes is gone before BarShift moves clips
+        score->transactionManager()->addObserver(m_audioPartRule.get());
         score->transactionManager()->addObserver(m_barShift.get());
     }
 }

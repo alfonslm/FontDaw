@@ -28,7 +28,7 @@
 
 #include "modularity/ioc.h"
 #include "ui/iuiconfiguration.h"
-#include "notation/inotationconfiguration.h"
+#include "notation/view/inotationviewconfiguration.h"
 #include "appshell/iappshellconfiguration.h"
 #include "async/asyncable.h"
 
@@ -79,7 +79,7 @@ class AppearancePreferencesModel : public QObject, public muse::Contextable, pub
     Q_PROPERTY(QColor engravingColor READ engravingColor WRITE setEngravingColor NOTIFY engravingColorChanged)
 
     muse::GlobalInject<muse::ui::IUiConfiguration> uiConfiguration;
-    muse::GlobalInject<notation::INotationConfiguration> notationConfiguration;
+    muse::GlobalInject<notation::INotationViewConfiguration> notationViewConfiguration;
     muse::GlobalInject<appshell::IAppShellConfiguration> appshellConfiguration;
 
 public:

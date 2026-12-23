@@ -3,7 +3,9 @@
 # FontDaw — Copyright (C) 2026 FontDaw contributors
 #
 # Measure a base pitch ("tune value") for the drum and cymbal samples of a SoundFont's
-# percussion presets (bank 128), for the tuned-drums feature (FD-203). Design and results:
+# percussion presets (bank 128), for the tuned-drums feature (FD-203), and for the kinds tuned by
+# default (kicks, toms, timpani) the timing of the attack: the attack peak, where the attack ends
+# and how long a crossfade into the decay should be. Design and results:
 # docs/fontdaw/design/tuned-drums/sample-tunings.md.
 #
 # Usage:
@@ -29,8 +31,8 @@ import sys
 import numpy as np
 
 # Change only this line to move the mapping's label (the owner's name for it; see FD-203).
-DEFAULT_VERSION_LABEL = "FontDaw hotfix №1"
-SCRIPT_FORMAT = 3
+DEFAULT_VERSION_LABEL = "FontDaw Hotfix №2"
+SCRIPT_FORMAT = 4
 
 NOTE_NAMES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"]
 
@@ -93,6 +95,25 @@ NON_GM_PROGRAMS = {56, 57, 58, 59, 95, 96}
 VELOCITY = 100          # the zone chosen per key is the one that covers this velocity
 ANALYSIS_SECONDS = 0.6  # longest window analysed after the attack
 SKIP_SECONDS = 0.015    # transient skipped after the envelope peak
+
+# The attack's timing (owner requirement for the tuned drums' playback, 4 December 2026; design
+# section 6.1, "The attack keeps its timing"): measured for the kinds tuned by default, in
+# milliseconds from the start of the sample. See the design note, "Method", "Attack timing".
+TIMING_MIN_WINDOW_S = 0.005   # the envelope: RMS over one period of the tune value, at least this
+TIMING_FIT_FROM_S = 0.06      # the decay line is fitted from this long after the attack peak ...
+TIMING_FIT_END_DB = -30       # ... until the envelope has fallen this far below the peak ...
+TIMING_FIT_MAX_S = 0.6        # ... or at most this long after it
+TIMING_FIT_MIN_S = 0.03       # a shorter stretch gives no line
+TIMING_EXCESS_DB = 3.0        # the body of the attack ends within this of the decay line
+TIMING_ATTACK_MAX_S = 0.1     # the attack ends at most this long after its peak
+CLICK_MIN_HZ = 1000.0         # the click: the band above this, or above 8 times the tune value
+CLICK_F0_FACTOR = 8.0
+CLICK_WINDOW_S = 0.002        # envelope window for the click
+CLICK_SEARCH_S = 0.005        # the click is looked for up to this long after the attack peak
+CLICK_END_DB = -20            # the click is over when its band has fallen this far
+CLICK_CLEAR_DB = -12.0        # a distinct click: its band at most this far below the whole signal
+CLICK_CLEAR_S = 0.03          # a clear transient: a distinct click over within this long
+CROSSFADE_MS = {"clear": 10, "soft": 20, "unclear": 40}
 
 # Generator numbers (SoundFont 2.04, section 8.1.2).
 GEN_KEYRANGE, GEN_VELRANGE = 43, 44
@@ -471,6 +492,79 @@ def settled(audio, rate, kind, f0):
     return None
 
 
+def _envelope(x, n):
+    """RMS over n samples, centred: e[i] covers x[i - n//2 : i - n//2 + n], zero outside."""
+    xp = np.concatenate((np.zeros(n // 2), x * x, np.zeros(n)))
+    c = np.concatenate(([0.0], np.cumsum(xp)))
+    return np.sqrt(np.maximum(c[n:n + len(x)] - c[:len(x)], 0.0) / n)
+
+
+def attack_timing(audio, rate, tune_value):
+    """When the attack peaks, where it ends, and how clear its transient is (design note,
+    "Attack timing"). Times are in milliseconds from the start of the sample.
+
+    - attack peak: the maximum of the envelope (RMS over one period of the tune value, at least
+      TIMING_MIN_WINDOW_S), where the stroke is loudest;
+    - the attack's body ends where the envelope comes back within TIMING_EXCESS_DB of a straight
+      line (an exponential decay) fitted to the log envelope of the tail;
+    - the click: the band above max(CLICK_MIN_HZ, CLICK_F0_FACTOR x the tune value). It is
+      distinct when that band is at most CLICK_CLEAR_DB below the whole signal at its own peak
+      (found up to CLICK_SEARCH_S after the attack peak); it is over when the band has fallen
+      CLICK_END_DB;
+    - attack length: the later of the body's end and the end of a distinct click, at most
+      TIMING_ATTACK_MAX_S after the peak;
+    - transient: "clear" (a distinct click, over within CLICK_CLEAR_S), "soft" (a distinct click
+      that lasts longer) or "unclear" (no distinct click); the crossfade length follows from it."""
+    x = np.asarray(audio, dtype=np.float64)
+    if len(x) < 64 or not np.any(x):
+        return None
+    period = int(round(rate / midi_to_freq(tune_value)))
+    n = max(int(rate * TIMING_MIN_WINDOW_S), period, 1)
+    env = _envelope(x, n)
+    pk = int(np.argmax(env))
+    level = 20.0 * np.log10(env + 1e-12) - 20.0 * math.log10(env[pk])
+    below = np.flatnonzero(level[pk:] < TIMING_FIT_END_DB)
+    fit_end = min(pk + (int(below[0]) if below.size else len(x) - pk),
+                  pk + int(rate * TIMING_FIT_MAX_S))
+    fit_from = pk + int(rate * TIMING_FIT_FROM_S)
+    excess_db, body_end = None, pk
+    if fit_end - fit_from >= int(rate * TIMING_FIT_MIN_S):
+        slope, icpt = np.polyfit(np.arange(fit_from, fit_end, dtype=np.float64),
+                                 level[fit_from:fit_end], 1)
+        excess = level[pk:fit_from] - (slope * np.arange(pk, fit_from) + icpt)
+        excess_db = round(float(np.max(excess)), 1)
+        within = np.flatnonzero(excess <= TIMING_EXCESS_DB)
+        body_end = pk + (int(within[0]) if within.size else fit_from - pk)
+
+    spec = np.fft.rfft(x)
+    spec[np.fft.rfftfreq(len(x), 1.0 / rate) < max(CLICK_MIN_HZ, CLICK_F0_FACTOR
+                                                    * midi_to_freq(tune_value))] = 0
+    nh = max(1, int(rate * CLICK_WINDOW_S))
+    click = _envelope(np.fft.irfft(spec, len(x)), nh)
+    whole = _envelope(x, nh)
+    hp = int(np.argmax(click[:min(len(x), pk + int(rate * CLICK_SEARCH_S))]))
+    click_db = round(20.0 * math.log10((click[hp] + 1e-12)
+                                       / (max(whole[hp], env[pk] * 1e-3) + 1e-12)), 1)
+    fall = np.flatnonzero(click[hp:] < click[hp] * 10 ** (CLICK_END_DB / 20.0))
+    click_end = hp + (int(fall[0]) if fall.size else len(x) - 1 - hp)
+    distinct = click_db >= CLICK_CLEAR_DB
+    end = max(body_end, click_end) if distinct else body_end
+    end = min(end, pk + int(rate * TIMING_ATTACK_MAX_S), len(x))
+    if not distinct:
+        transient = "unclear"
+    elif (click_end - hp) / rate <= CLICK_CLEAR_S:
+        transient = "clear"
+    else:
+        transient = "soft"
+
+    def ms(i):
+        return round(i * 1000.0 / rate, 1)
+    return dict(attack_peak_ms=ms(pk), attack_length_ms=ms(end),
+                crossfade_ms=CROSSFADE_MS[transient], transient=transient,
+                envelope_window_ms=ms(n), body_end_ms=ms(body_end), excess_db=excess_db,
+                click_db=click_db, click_ms=[ms(hp), ms(click_end)])
+
+
 def confidence(a):
     """clear pitch / weak pitch / noise-like; thresholds in the design note, "Method"."""
     if a is None:
@@ -503,6 +597,39 @@ def targets(sf):
     return sorted(out)
 
 
+def sample_uses(sf):
+    """For each sample index, the presets outside bank 128 that play it: {index: {(bank, program):
+    [lowest key, highest key]}}, over every key and velocity. Bank 128 is covered key by key by
+    targets(); this finds the melodic presets that use a drum sample (such as Melodic Tom)."""
+    phdr, uses = sf["phdr"], {}
+    for i, (_, prog, bank, _) in enumerate(phdr[:-1]):
+        if bank == 128:
+            continue
+        pglob, pzones = _split_global(_zones(phdr[i][3], phdr[i + 1][3], sf["pbag"], sf["pgen"]),
+                                      GEN_INSTRUMENT)
+        for z in pzones:
+            g = {**pglob, **z}
+            pk = _range(g[GEN_KEYRANGE]) if GEN_KEYRANGE in g else (0, 127)
+            ii = g.get(GEN_INSTRUMENT)
+            if ii is None:      # a zone without an instrument link plays nothing
+                continue
+            if ii + 1 >= len(sf["inst"]):
+                raise SoundFontError("instrument index out of range")
+            iglob, izones = _split_global(_zones(sf["inst"][ii][1], sf["inst"][ii + 1][1],
+                                                 sf["ibag"], sf["igen"]), GEN_SAMPLEID)
+            for zz in izones:
+                h = {**iglob, **zz}
+                ik = _range(h[GEN_KEYRANGE]) if GEN_KEYRANGE in h else (0, 127)
+                lo, hi = max(pk[0], ik[0]), min(pk[1], ik[1])
+                if lo > hi:
+                    continue
+                if GEN_SAMPLEID not in h:   # a zone without a sample link plays nothing
+                    continue
+                r = uses.setdefault(h[GEN_SAMPLEID], {}).setdefault((bank, prog), [lo, hi])
+                r[0], r[1] = min(r[0], lo), max(r[1], hi)
+    return uses
+
+
 def _decoder_version():
     mod = sys.modules.get("soundfile")
     return f"soundfile {mod.__version__}, {mod.__libsndfile_version__}" if mod else None
@@ -521,6 +648,7 @@ def run(path, version_label):
 
     samples = {}  # sample name -> the sample's own measurement and tune value
     keys = []
+    uses = sample_uses(sf)
     for prog, pname, key, gm, kind in targets(sf):
         zones = resolve(sf, 128, prog, key, VELOCITY)
         if not zones:
@@ -560,8 +688,22 @@ def run(path, version_label):
                 else:
                     entry["tune_value"], src = entry["settled"]["midi"], "settled"
                 entry["tune_value_source"] = src
+                if kind in TUNED_BY_DEFAULT:
+                    t = attack_timing(audio, rate, entry["tune_value"])
+                    if t is not None:
+                        # The three values playback needs sit beside attack_value; how they were
+                        # found is in "timing".
+                        entry["attack_peak_ms"] = t["attack_peak_ms"]
+                        entry["attack_length_ms"] = t["attack_length_ms"]
+                        entry["crossfade_ms"] = t["crossfade_ms"]
+                        entry["timing"] = {k: v for k, v in t.items()
+                                           if k not in ("attack_peak_ms", "attack_length_ms",
+                                                        "crossfade_ms")}
             entry["tuned_by_default"] = kind in TUNED_BY_DEFAULT
             entry["used_by"] = []
+            entry["used_by_other_banks"] = [
+                f"{b}:{p} (keys {lo}-{hi})"
+                for (b, p), (lo, hi) in sorted(uses.get(z["sample"], {}).items())]
             samples[name] = entry
         smp = samples[name]
         if smp["kind"] != kind:
@@ -590,6 +732,15 @@ def run(path, version_label):
                      "skip_after_peak_s": SKIP_SECONDS, "decay_end_db": -30,
                      "ranges_hz": {k: list(v) for k, v in KINDS.items()},
                      "left_out_programs": sorted(NON_GM_PROGRAMS),
+                     "timing": {"unit": "ms from the start of the sample",
+                                "kinds": sorted(TUNED_BY_DEFAULT),
+                                "min_window_s": TIMING_MIN_WINDOW_S,
+                                "fit_from_s": TIMING_FIT_FROM_S, "fit_end_db": TIMING_FIT_END_DB,
+                                "fit_max_s": TIMING_FIT_MAX_S, "excess_db": TIMING_EXCESS_DB,
+                                "attack_max_s": TIMING_ATTACK_MAX_S,
+                                "click_min_hz": CLICK_MIN_HZ, "click_f0_factor": CLICK_F0_FACTOR,
+                                "click_clear_db": CLICK_CLEAR_DB, "click_end_db": CLICK_END_DB,
+                                "click_clear_s": CLICK_CLEAR_S, "crossfade_ms": CROSSFADE_MS},
                      "numpy": np.__version__, "decoder": _decoder_version()},
         "reference_pitch": "A4 = 440 Hz",
         "tune_value_unit": "MIDI note number with a fractional part (60.00 = C4, A4 = 440 Hz)",
@@ -623,11 +774,14 @@ def markdown(result):
                  "attack (pitch not clear; settled reading not trusted)": "attack, not clear"}
     out += ["", "### Every sample: measured pitch and tune value", "",
             "| Sample | Kind | Root key / corr. | Attack pitch | Confidence | "
-            "Tune value | From | Used by (program:key) |", "|---|---|---|---|---|---|---|---|"]
+            "Tune value | From | Used by (program:key; also bank:program) |",
+            "|---|---|---|---|---|---|---|---|"]
     order = {"kick": 0, "snare": 1, "tom": 2, "timpani": 3, "hihat": 4, "cymbal": 5}
     for name, s in sorted(smp.items(), key=lambda kv: (order[kv[1]["kind"]], kv[0].lower())):
         used = s["used_by"]
         u = ", ".join(used[:4]) + (f" (+{len(used) - 4})" if len(used) > 4 else "")
+        if s.get("used_by_other_banks"):
+            u += "; also " + ", ".join(o.split(" ")[0] for o in s["used_by_other_banks"])
         tv = f"{s['tune_value']:.2f}" if "tune_value" in s else "–"
         src = src_short.get(s.get("tune_value_source"), "–")
         out.append(f"| {name} | {s['kind']} | {s['root_note']} / {s['correction_cents']:+d}¢ | "
@@ -645,6 +799,17 @@ def markdown(result):
                f"{st['to_s']:.2f} s") if st else "– | – | –"
         out.append(f"| {name} | {s['kind']} | {s['attack_value']:.2f} ({_fmt(s['measured'])}) | "
                    f"{stt} | {s['tune_value']:.2f} ({src_short[s['tune_value_source']]}) |")
+    out += ["", "### Kicks, toms and timpani: attack timing", "",
+            "Milliseconds from the start of the sample (\"Method\", \"Attack timing\").", "",
+            "| Sample | Kind | Confidence | Attack peak | Attack length | Transient | Click "
+            "| Crossfade |", "|---|---|---|---|---|---|---|---|"]
+    for name, s in sorted(smp.items(), key=lambda kv: (order[kv[1]["kind"]], kv[0].lower())):
+        if "attack_peak_ms" not in s:
+            continue
+        t = s["timing"]
+        out.append(f"| {name} | {s['kind']} | {s['confidence']} | {s['attack_peak_ms']:.1f} | "
+                   f"{s['attack_length_ms']:.1f} | {t['transient']} | {t['click_db']:+.1f} dB, "
+                   f"{t['click_ms'][0]:.1f}–{t['click_ms'][1]:.1f} | {s['crossfade_ms']} |")
     return "\n".join(out) + "\n"
 
 

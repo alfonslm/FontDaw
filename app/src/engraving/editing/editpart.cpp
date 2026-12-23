@@ -41,6 +41,7 @@
 
 #include "../dom/excerpt.h"
 #include "../dom/factory.h"
+#include "../dom/fontdawaudiostaff.h"
 #include "../dom/instrchange.h"
 #include "../dom/instrtemplate.h"
 #include "../dom/scoreorder.h"
@@ -858,6 +859,21 @@ void EditPart::moveParts(Transaction& tx, Score* score, const std::vector<Part*>
     score->setBracketsAndBarlines();
 }
 
+bool EditPart::movePartsToSharedPartChangesScore(const std::vector<Part*>& parts, const SharedPart* sharedPart)
+{
+    if (!sharedPart) {
+        return false;
+    }
+
+    for (const Part* part : parts) {
+        if (!part->isSharedPart() && part->sharedPart() != sharedPart && EditStaveSharing::canShareStaves(part)) {
+            return true;
+        }
+    }
+
+    return false;
+}
+
 void EditPart::movePartsToSharedPart(Transaction& tx, Score* score, const std::vector<Part*>& parts, SharedPart* sharedPart)
 {
     if (!score || !sharedPart || parts.empty()) {
@@ -905,6 +921,10 @@ SharedPart* EditPart::movePartsToNewSharedPart(Transaction& tx, Score* score, co
 
     if (movingParts.empty()) {
         return nullptr;
+    }
+
+    if (!score->style().styleB(Sid::enableStaveSharing)) {
+        score->undoChangeStyleVal(Sid::enableStaveSharing, true);
     }
 
     Part* firstPart = movingParts.front();
@@ -1437,6 +1457,10 @@ void EditPart::appendStaves(Transaction&, Score* score, Part* part, const Instru
     staff_idx_t firstStaffIndex = part->staff(0)->idx();
     staff_idx_t endStaffIndex = firstStaffIndex + part->nstaves();
     score->adjustKeySigs(firstStaffIndex, endStaffIndex, keyList);
+
+    if (isAudioPart(part)) {
+        applyAudioStaffSettings(score, part);
+    }
 }
 
 Part* EditPart::insertPart(Transaction& tx, Score* score, const InstrumentTemplate& templ, size_t index, const KeyList& keyList)
@@ -1463,6 +1487,21 @@ Part* EditPart::insertPart(Transaction& tx, Score* score, const InstrumentTempla
     appendStaves(tx, score, part, templ, keyList);
 
     return part;
+}
+
+void EditPart::appendLinkedTablatureStaff(Transaction& tx, Score* score, Part* part, const InstrumentTemplate& tablatureTemplate)
+{
+    if (!part->nstaves()) {
+        return;
+    }
+
+    // set before it's appended: its clef comes from them
+    Staff* staff = Factory::createStaff(part);
+    staff->setStaffType(Fraction(0, 1), *tablatureTemplate.staffTypePreset);
+    staff->setDefaultClefType(tablatureTemplate.clefType(0));
+
+    // Inserts the staff (with its clef, keys and braces), links it to the notation staff and copies its contents
+    doAppendLinkedStaff(tx, score, staff, part->staff(0), part);
 }
 
 void EditPart::doInsertPart(Transaction& tx, Score* score, Part* part, size_t index)
@@ -1537,7 +1576,23 @@ std::vector<Part*> EditPart::insertNewParts(Transaction& tx, Score* score, const
         return newParts;
     }
 
-    const std::vector<int> numbers = resolveInstrumentNumbers(entries);
+    // Without a tablature version, the instrument is added as notation
+    std::vector<const InstrumentTemplate*> tablatureTemplates;
+    std::vector<const InstrumentTemplate*> insertionTemplates;
+    tablatureTemplates.reserve(entries.size());
+    insertionTemplates.reserve(entries.size());
+
+    for (const PartEntry& entry : entries) {
+        const InstrumentTemplate* tablatureTemplate = entry.instrumentTemplate && entry.tablatureOption != TablatureOption::Notation
+                                                      ? searchTablatureTemplate(entry.instrumentTemplate->id)
+                                                      : nullptr;
+        const bool tablatureOnly = tablatureTemplate && entry.tablatureOption == TablatureOption::Tablature;
+
+        tablatureTemplates.push_back(tablatureTemplate);
+        insertionTemplates.push_back(tablatureOnly ? tablatureTemplate : entry.instrumentTemplate);
+    }
+
+    const std::vector<int> numbers = resolveInstrumentNumbers(entries, insertionTemplates);
 
     for (size_t i = 0; i < entries.size(); ++i) {
         const PartEntry& entry = entries[i];
@@ -1550,7 +1605,13 @@ std::vector<Part*> EditPart::insertNewParts(Transaction& tx, Score* score, const
             continue;
         }
 
-        Part* part = insertPart(tx, score, *entry.instrumentTemplate, i, keyList);
+        const InstrumentTemplate* tablatureTemplate = tablatureTemplates.at(i);
+        Part* part = insertPart(tx, score, *insertionTemplates.at(i), i, keyList);
+
+        if (tablatureTemplate && entry.tablatureOption == TablatureOption::TablatureAndNotation) {
+            appendLinkedTablatureStaff(tx, score, part, *tablatureTemplate);
+        }
+
         part->setSoloist(entry.isSoloist);
         part->setNumber(std::max(number, 0));
         newParts.push_back(part);
@@ -1559,7 +1620,8 @@ std::vector<Part*> EditPart::insertNewParts(Transaction& tx, Score* score, const
     return newParts;
 }
 
-std::vector<int> EditPart::resolveInstrumentNumbers(const std::vector<PartEntry>& entries)
+std::vector<int> EditPart::resolveInstrumentNumbers(const std::vector<PartEntry>& entries,
+                                                    const std::vector<const InstrumentTemplate*>& insertionTemplates)
 {
     // Kinds with an instrument being added are numbered in their (new) order, unless there's only one. Shared staves
     // and instruments numbered in their name (e.g. "Violins 1") aren't numbered, though the latter still count.
@@ -1570,21 +1632,22 @@ std::vector<int> EditPart::resolveInstrumentNumbers(const std::vector<PartEntry>
     };
 
     std::map<String, Counter> counters;
-    for (const PartEntry& entry : entries) {
-        if (entry.instrumentTemplate) {
-            counters.try_emplace(entry.instrumentTemplate->id);
+    for (const InstrumentTemplate* templ : insertionTemplates) {
+        if (templ) {
+            counters.try_emplace(templ->id);
         }
     }
 
     std::vector<int> numbers;
     numbers.reserve(entries.size());
 
-    for (const PartEntry& entry : entries) {
+    for (size_t i = 0; i < entries.size(); ++i) {
+        const PartEntry& entry = entries.at(i);
         Counter* counter = nullptr; // null: not renumbered
         bool isNumberedInName = false;
 
-        if (entry.instrumentTemplate) {
-            counter = &counters.at(entry.instrumentTemplate->id);
+        if (const InstrumentTemplate* templ = insertionTemplates.at(i)) {
+            counter = &counters.at(templ->id);
         } else if (const Part* part = entry.part; part && !part->isSharedPart()) {
             const Instrument* instrument = part->instrument();
             auto it = counters.find(instrument->id());

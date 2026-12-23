@@ -244,7 +244,7 @@ static const std::vector<MsBasicItem> MS_BASIC_PRESET_CATEGORIES {
             MsBasicItem { muse::midi::Program(40, 45) },
             MsBasicItem { muse::midi::Program(50, 45) },
             MsBasicItem { muse::midi::Program(0,  46) },
-            MsBasicItem { muse::midi::Program(0,  47) },
+            // FontDaw: Timpani (0:47) is listed under "Percussion (chromatic)" instead (FD-203).
             MsBasicItem { muse::midi::Program(0,  48) },
             MsBasicItem { muse::midi::Program(17, 48) },
             MsBasicItem { muse::midi::Program(8,  48) },
@@ -391,6 +391,7 @@ static const std::vector<MsBasicItem> MS_BASIC_PRESET_CATEGORIES {
             MsBasicItem { muse::midi::Program(0,  14) },
             MsBasicItem { muse::midi::Program(8,  14) },
             MsBasicItem { muse::midi::Program(0,  15) },
+            MsBasicItem { muse::midi::Program(0,  47) },   // FontDaw: moved from "Strings" (FD-203)
         }
     },
 

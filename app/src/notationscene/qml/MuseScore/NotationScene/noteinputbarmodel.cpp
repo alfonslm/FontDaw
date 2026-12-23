@@ -254,8 +254,8 @@ MenuItem* NoteInputBarModel::makeAddItem(const QString& section)
 MenuItemList NoteInputBarModel::makeCrossStaffBeamingItems()
 {
     MenuItemList items {
-        makeMenuItem(MOVE_UP_COMMAND),
-        makeMenuItem(MOVE_DOWN_COMMAND)
+        makeMenuItem(MoveToStaffAboveCommand::id),
+        makeMenuItem(MoveToStaffBelowCommand::id)
     };
 
     return items;
@@ -390,7 +390,7 @@ MenuItemList NoteInputBarModel::makeTextItems()
         makeSeparator(),
         makeMenuItem(AddSystemTextCommand::id),
         makeMenuItem(AddStaffTextCommand::id),
-        makeMenuItem(ADD_DYNAMIC_COMMAND),
+        makeMenuItem(AddDynamicCommand::id),
         makeMenuItem(AddExpressionTextCommand::id),
         makeMenuItem(AddRehearsalMarkTextCommand::id),
         makeMenuItem(AddInstrumentChangeTextCommand::id),
@@ -401,7 +401,7 @@ MenuItemList NoteInputBarModel::makeTextItems()
         makeMenuItem(AddRomanNumeralTextCommand::id),
         makeMenuItem(AddNashvilleNumberTextCommand::id),
         makeMenuItem(AddLyricsCommand::id),
-        makeMenuItem(ADD_FIGURED_BASS_COMMAND),
+        makeMenuItem(AddFiguredBassCommand::id),
         makeMenuItem(AddTempoCommand::id)
     };
 
@@ -412,11 +412,12 @@ MenuItemList NoteInputBarModel::makeLinesItems()
 {
     MenuItemList items {
         makeMenuItem(AddSlurCommand::id),
-        makeMenuItem(ADD_HAIRPIN_COMMAND),
-        makeMenuItem(ADD_HAIRPIN_REVERSE_COMMAND),
+        makeMenuItem(AddHairpinCrescendoCommand::id),
+        makeMenuItem(AddHairpinDiminuendoCommand::id),
         makeMenuItem(AddOttava8vaCommand::id),
         makeMenuItem(AddOttava8vbCommand::id),
-        makeMenuItem(ADD_NOTELINE_COMMAND)
+        makeMenuItem(AddNoteLineCommand::id),
+        makeMenuItem(AddBoxLineCommand::id)
     };
 
     return items;
@@ -426,7 +427,7 @@ MenuItemList NoteInputBarModel::makeChordAndFretboardDiagramsItems()
 {
     MenuItemList items {
         makeMenuItem(AddChordTextCommand::id),
-        makeMenuItem(ADD_FRETBOARD_DIAGRAM_COMMAND),
+        makeMenuItem(AddFretboardDiagramCommand::id),
         makeSeparator(),
         makeMenuItem(InsertFretFrameCommand::id, TranslatableString("notation", "Fretboard diagram legend"))
     };

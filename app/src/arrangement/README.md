@@ -233,6 +233,42 @@ the transport, the mixer, the effects and the export path for free.
   by older builds as "saved by a newer version of FontDaw". Ids, sample rate and frames are written
   as numbers (FD-032).
 
+## Where Batch 2 S2 changed the draft, and why
+
+- **An audio part and its track are made, renamed and deleted together.** `internal/audiopartrule.*`
+  (`AudioPartRule`) is a second observer of the master score's transactions, beside FD-151's
+  `BarShift`, owned by `ArrangementUndo` and registered before it. At "about to commit" it compares
+  the score's audio parts, by (id, object), with those of the start of the transaction:
+  - a new audio part that no track shows gets an empty Musical track named `Part::partName()` (with
+    MuseScore's number); a track that named its id when the edit began holds a stale link
+    (`Score::newPartId` reuses freed ids) and loses it; a track linked during the edit (import,
+    `addMissingAudioParts`) is the part's track;
+  - a part renamed in the score renames its track;
+  - a part that was an audio part and is not one now takes its track with it; the controller
+    parks the track's mixer settings (03a), so one undo brings back the part, the track with its
+    clips and the strip. A part removed from a part score leaves the track.
+  It is one arrangement edit in the score's transaction, so one undo step. It never runs on undo
+  or redo. An edit while the stack is locked opens no transaction: such a part gets its track at
+  the next open (`ArrangementController::addMissingTracks`, the same `audioPartsWithoutTrack`
+  test), in the app only, as `addMissingAudioParts` (FD-095).
+- **The staff settings live in engraving:** `applyAudioStaffSettings` (`fontdawaudiostaff.*`),
+  called from `EditPart::appendStaves` (New score dialog, instruments dialog, Add menu) and from
+  `addAudioPart` (import). One code path.
+- **The "Audio track" template** and its group and family "Audio" are registered by
+  `InstrumentsRepository::load` (`engraving/dom/fontdawaudiotemplate.*`), not written into
+  upstream's `instruments.xml`. Replace and Change instrument do not offer it.
+- **Score orders:** the library orders get the Audio family first; a score whose saved order is a
+  library order without it gets it when the score is read (`MscLoader`), so audio tracks sort
+  first everywhere. A score made before S2 whose audio part is at the end shows "customised" until
+  it is sorted again (FD-169). `ScoreOrder::write` writes the family into the score's `<Order>`;
+  upstream MuseScore and FontDaw 0.1 read it as an unknown family, harmlessly.
+- **The mixer** lists an audio track's strip where its part is in the score; tracks without a part
+  come after the instruments.
+- **The time-left mark (FD-124):** a clip past the end of the score stops 0.2 sp before the final bar
+  line with a dashed right side; the time left is a pointer inside the margin, above the staff, or
+  below when the clip's `"timeLeftBelow": true` is set (absent: above; written only when set).
+  FontDaw 0.1 ignores the field, and a save in 0.1 drops it.
+
 ## Undo
 
 Arrangement edits are
@@ -302,7 +338,8 @@ reading; a newer `version` is refused with a message):
     "clips": [{ "id": 10, "asset": "sha1…", "startTick": "5/4", "sourceOffset": 0,
                 "length": 12.5, "gainDb": 0,
                 "fadeIn": { "length": 0.01, "curve": "linear" },
-                "fadeOut": { "length": 0.05, "curve": "equalPower" } }]
+                "fadeOut": { "length": 0.05, "curve": "equalPower" },
+                "timeLeftBelow": true }]
   },
   { "id": 2, "kind": "audio", "name": "Sound effects", "timeBase": "absolute",
     "clips": [{ "id": 11, "asset": "sha1…", "startSecs": 61.125, "…": "…" }] }]

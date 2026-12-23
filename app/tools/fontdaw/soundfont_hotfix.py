@@ -7,7 +7,8 @@
 # note nearest to the measured pitch relative to A4 = 440 Hz; with --with-correction also the
 # pitch correction), a patch level added to the version in the name field, and a note appended to
 # the comment. Every other byte of the file is kept. Design and the list of changed headers:
-# docs/fontdaw/design/tuned-drums/sample-tunings.md, "The adjusted SoundFont".
+# docs/fontdaw/design/tuned-drums/sample-tunings.md, "The adjusted SoundFont". The parsing below
+# is also used by tools/fontdaw/tuned_drums_soundfont.py.
 #
 # Usage:
 #   python3 -I tools/fontdaw/soundfont_hotfix.py ORIGINAL --tunings JSON --out ADJUSTED
@@ -15,8 +16,8 @@
 #   python3 -I tools/fontdaw/soundfont_hotfix.py ORIGINAL --tunings JSON --check ADJUSTED
 #
 # --check rebuilds the adjusted file in memory and compares it byte for byte with ADJUSTED, then
-# prints the structural diff. Python 3 standard library only, so a build could run it.
-# The input is treated as untrusted: every chunk and record is bounds-checked.
+# prints the structural diff. Python 3 standard library only, so a build could run it. The input is treated as untrusted: every chunk, record and index is
+# bounds-checked.
 
 import argparse
 import hashlib
@@ -41,6 +42,23 @@ SHDR_CORRECTION_OFFSET = 41  # chPitchCorrection, signed byte (cents)
 # was already right.
 DEFAULT_KINDS = ("kick", "tom")
 DEFAULT_CONFIDENCE = ("clear pitch",)
+
+# Generator numbers (SoundFont 2.04, section 8.1.2).
+GEN_PAN = 17
+GEN_KEYNUM_TO_MODENV = (31, 32)
+GEN_KEYNUM_TO_VOLENV = (39, 40)
+GEN_INSTRUMENT = 41
+GEN_KEYRANGE, GEN_VELRANGE = 43, 44
+GEN_KEYNUM = 46
+GEN_COARSE, GEN_FINE = 51, 52
+GEN_SAMPLEID = 53
+GEN_SCALETUNING = 56
+GEN_EXCLUSIVECLASS = 57
+GEN_ROOTKEY = 58
+
+PDTA = [b"phdr", b"pbag", b"pmod", b"pgen", b"inst", b"ibag", b"imod", b"igen", b"shdr"]
+RECORD_SIZE = {b"phdr": 38, b"pbag": 4, b"pmod": 10, b"pgen": 4, b"inst": 22, b"ibag": 4,
+               b"imod": 10, b"igen": 4, b"shdr": SHDR_SIZE}
 
 
 class HotfixError(Exception):
@@ -104,20 +122,30 @@ def parse_info(data, lists):
     return [(cid, data[b:b + s]) for cid, b, s, _ in chunks(data, body + 4, body + size)]
 
 
-def parse_shdr(data, lists):
+def parse_pdta(data, lists):
+    """The nine pdta chunks as lists of raw records, in the file's order. Each chunk must appear
+    once, hold whole records and end with its terminal record."""
     body, size = lists[b"pdta"]
+    found = {}
+    order = []
     for cid, b, s, _ in chunks(data, body + 4, body + size):
-        if cid == b"shdr":
-            if s % SHDR_SIZE:
-                raise HotfixError("shdr size is not a multiple of 46")
-            return b, s
-    raise HotfixError("missing shdr chunk")
+        if cid not in RECORD_SIZE:
+            raise HotfixError(f"unknown pdta chunk {cid!r}")
+        if cid in found:
+            raise HotfixError(f"pdta chunk {cid!r} appears twice")
+        n = RECORD_SIZE[cid]
+        if s % n or s < n:
+            raise HotfixError(f"{cid!r} size {s} is not a positive multiple of {n}")
+        found[cid] = [data[b + i * n:b + (i + 1) * n] for i in range(s // n)]
+        order.append(cid)
+    if order != PDTA:
+        raise HotfixError(f"pdta chunks missing or out of order: {order}")
+    return found
 
 
-def shdr_records(data, b, s):
+def shdr_records(raws):
     out = []
-    for i in range(s // SHDR_SIZE):
-        r = data[b + i * SHDR_SIZE:b + (i + 1) * SHDR_SIZE]
+    for i, r in enumerate(raws):
         name = r[:20].split(b"\0", 1)[0].decode("latin-1").strip()
         out.append(dict(index=i, name=name, root=r[SHDR_ROOT_OFFSET],
                         correction=struct.unpack_from("<b", r, SHDR_CORRECTION_OFFSET)[0],
@@ -125,8 +153,85 @@ def shdr_records(data, b, s):
     return out
 
 
+def _name(raw):
+    return raw[:20].split(b"\0", 1)[0].decode("latin-1").strip()
+
+
+class Hydra:
+    """The preset, instrument and sample tables, decoded and bounds-checked."""
+
+    def __init__(self, pdta):
+        self.raw = pdta
+        u = struct.unpack
+        self.phdr = [(_name(r),) + u("<HHH", r[20:26]) for r in pdta[b"phdr"]]  # name, prog, bank, bag
+        self.pbag = [u("<HH", r) for r in pdta[b"pbag"]]
+        self.pgen = [u("<HH", r) for r in pdta[b"pgen"]]
+        self.inst = [(_name(r), u("<H", r[20:22])[0]) for r in pdta[b"inst"]]
+        self.ibag = [u("<HH", r) for r in pdta[b"ibag"]]
+        self.igen = [u("<HH", r) for r in pdta[b"igen"]]
+        self.shdr = shdr_records(pdta[b"shdr"])
+        # The terminal records must point one past the last real record (spec 7.2-7.9).
+        if self.phdr[-1][3] != len(self.pbag) - 1 or self.inst[-1][1] != len(self.ibag) - 1:
+            raise HotfixError("the terminal preset or instrument does not close the bag list")
+        if self.pbag[-1] != (len(self.pgen) - 1, len(pdta[b"pmod"]) - 1):
+            raise HotfixError("the terminal preset bag does not close the generator lists")
+        if self.ibag[-1] != (len(self.igen) - 1, len(pdta[b"imod"]) - 1):
+            raise HotfixError("the terminal instrument bag does not close the generator lists")
+
+    def _zones(self, b0, b1, bags, gens, mods):
+        """Zones of one preset or instrument: (generators as an ordered list of (op, amount),
+        modulators as raw records)."""
+        out = []
+        if not (0 <= b0 <= b1 < len(bags)):
+            raise HotfixError("bag index out of range")
+        for b in range(b0, b1):
+            g0, m0 = bags[b]
+            g1, m1 = bags[b + 1]
+            if not (0 <= g0 <= g1 <= len(gens) and 0 <= m0 <= m1 <= len(mods)):
+                raise HotfixError("generator or modulator index out of range")
+            out.append((list(gens[g0:g1]), list(mods[m0:m1])))
+        return out
+
+    def preset_zones(self, i):
+        return self._zones(self.phdr[i][3], self.phdr[i + 1][3], self.pbag, self.pgen,
+                           self.raw[b"pmod"])
+
+    def instrument_zones(self, i):
+        if not 0 <= i < len(self.inst) - 1:
+            raise HotfixError("instrument index out of range")
+        return self._zones(self.inst[i][1], self.inst[i + 1][1], self.ibag, self.igen,
+                           self.raw[b"imod"])
+
+    def preset_index(self, bank, prog):
+        idx = [i for i, p in enumerate(self.phdr[:-1]) if p[2] == bank and p[1] == prog]
+        return idx[0] if len(idx) == 1 else None
+
+
+def _split(zones, terminal):
+    """(global zone or None, local zones). The global zone is a first zone without the terminal
+    generator (spec 7.3, 7.7)."""
+    if zones and not any(op == terminal for op, _ in zones[0][0]):
+        return zones[0], zones[1:]
+    return None, zones
+
+
+def _gen(zone, op, default=None):
+    for o, a in zone[0] if zone else []:
+        if o == op:
+            return a
+    return default
+
+
+def _in_range(amount, v):
+    return amount is None or (amount & 0xFF) <= v <= (amount >> 8)
+
+
+def _signed(a):
+    return a - 0x10000 if a >= 0x8000 else a
+
+
 # ---------------------------------------------------------------------------------------------
-# The patch
+# The patch: root keys
 
 
 def plan(tunings, records, kinds, confidences, root_only):
@@ -160,14 +265,52 @@ def plan(tunings, records, kinds, confidences, root_only):
     return changes
 
 
+def check_root_key_safe(hydra, changes):
+    """A new root key in a sample header changes playback wherever a zone plays that sample
+    without its own overridingRootKey and with a scale tuning other than 0. Fail if such a zone
+    exists; return how many zones that play a changed sample were checked."""
+    changed = {c["index"] for c in changes}
+    users = {}   # instrument index -> preset scale-tuning offsets of the zones that use it
+    for p in range(len(hydra.phdr) - 1):
+        glob, local = _split(hydra.preset_zones(p), GEN_INSTRUMENT)
+        for z in local:
+            ii = _gen(z, GEN_INSTRUMENT)
+            if ii is None:
+                continue
+            off = _signed(_gen(z, GEN_SCALETUNING, _gen(glob, GEN_SCALETUNING, 0)))
+            users.setdefault(ii, set()).add(off)
+    checked = 0
+    for ii in range(len(hydra.inst) - 1):
+        glob, local = _split(hydra.instrument_zones(ii), GEN_SAMPLEID)
+        for z in local:
+            si = _gen(z, GEN_SAMPLEID)
+            if si not in changed:
+                continue
+            checked += 1
+            if _gen(z, GEN_ROOTKEY, _gen(glob, GEN_ROOTKEY)) is not None:
+                continue
+            scale = _signed(_gen(z, GEN_SCALETUNING, _gen(glob, GEN_SCALETUNING, 100)))
+            for off in users.get(ii, {0}):
+                if scale + off != 0:
+                    raise HotfixError(
+                        f"instrument {hydra.inst[ii][0]!r} plays the changed sample "
+                        f"{hydra.shdr[si]['name']!r} without an overridingRootKey and with a "
+                        f"scale tuning of {scale + off}: the new root key would change its pitch")
+    return checked
+
+
+# ---------------------------------------------------------------------------------------------
+# Building the file
+
+
 def build(data, tunings, kinds, confidences, root_only):
     if hashlib.sha256(data).hexdigest() != tunings["soundfont"]["sha256"]:
         raise HotfixError("the SoundFont is not the file the tunings were measured on "
                           "(SHA-256 differs)")
     riff_end, top, lists = read_layout(data)
-    sb, ss = parse_shdr(data, lists)
-    records = shdr_records(data, sb, ss)
-    changes = plan(tunings, records, kinds, confidences, root_only)
+    hydra = Hydra(parse_pdta(data, lists))
+    changes = plan(tunings, hydra.shdr, kinds, confidences, root_only)
+    zones_checked = check_root_key_safe(hydra, changes) if root_only else None
 
     # INFO: same chunks in the same order; only INAM and ICMT change.
     info = parse_info(data, lists)
@@ -176,7 +319,7 @@ def build(data, tunings, kinds, confidences, root_only):
     for cid, body in info:
         text = body.split(b"\0", 1)[0].decode("latin-1")
         if cid == b"INAM":
-            if ORIGINAL_VERSION not in text or PATCH_LEVEL in text:
+            if ORIGINAL_VERSION not in text or "-fontdaw" in text:
                 raise HotfixError(f"INAM {text!r} does not carry {ORIGINAL_VERSION!r} once")
             new = text.replace(ORIGINAL_VERSION, ORIGINAL_VERSION + PATCH_LEVEL, 1)
             fields["INAM"] = (text, new)
@@ -197,13 +340,14 @@ def build(data, tunings, kinds, confidences, root_only):
         if need not in fields:
             raise HotfixError(f"the original has no {need} field")
 
-    # pdta: byte-identical except the changed shdr records.
-    pdta = bytearray(data[lists[b"pdta"][0]:lists[b"pdta"][0] + lists[b"pdta"][1]])
-    rel = sb - lists[b"pdta"][0]
+    pd = {k: list(v) for k, v in hydra.raw.items()}
+    shdr = pd[b"shdr"]
     for c in changes:
-        o = rel + c["index"] * SHDR_SIZE
-        pdta[o + SHDR_ROOT_OFFSET] = c["new_root"]
-        struct.pack_into("<b", pdta, o + SHDR_CORRECTION_OFFSET, c["new_correction"])
+        r = bytearray(shdr[c["index"]])
+        r[SHDR_ROOT_OFFSET] = c["new_root"]
+        struct.pack_into("<b", r, SHDR_CORRECTION_OFFSET, c["new_correction"])
+        shdr[c["index"]] = bytes(r)
+    pdta = b"pdta" + b"".join(chunk_bytes(k, b"".join(pd[k])) for k in PDTA)
 
     out = bytearray()
     for cid, body, size, nxt in top:
@@ -211,11 +355,11 @@ def build(data, tunings, kinds, confidences, root_only):
         if ltype == b"INFO":
             out += chunk_bytes(b"LIST", b"INFO" + b"".join(new_info))
         elif ltype == b"pdta":
-            out += chunk_bytes(b"LIST", bytes(pdta))
+            out += chunk_bytes(b"LIST", pdta)
         else:
             out += data[body - 8:nxt]   # copied as is, padding included
     result = b"RIFF" + struct.pack("<I", 4 + len(out)) + b"sfbk" + bytes(out)
-    return result, changes, fields
+    return result, changes, fields, zones_checked
 
 
 # ---------------------------------------------------------------------------------------------
@@ -223,19 +367,13 @@ def build(data, tunings, kinds, confidences, root_only):
 
 
 def structure(data):
-    """Every parsed part of a SoundFont, for comparison: INFO fields, each pdta chunk (shdr as
-    records), and digests of the sample data and of anything outside the three lists."""
+    """Every parsed part of a SoundFont, for comparison: INFO fields, the pdta records, and
+    digests of the sample data and of anything outside the three lists."""
     riff_end, top, lists = read_layout(data)
     s = {"INFO": dict((cid.decode("latin-1"), body) for cid, body in parse_info(data, lists))}
     b, size = lists[b"sdta"]
     s["sdta"] = hashlib.sha256(data[b:b + size]).hexdigest()
-    b, size = lists[b"pdta"]
-    for cid, cb, cs, _ in chunks(data, b + 4, b + size):
-        key = "pdta/" + cid.decode("latin-1")
-        if cid == b"shdr":
-            s[key] = shdr_records(data, cb, cs)
-        else:
-            s[key] = hashlib.sha256(data[cb:cb + cs]).hexdigest()
+    s["pdta"] = parse_pdta(data, lists)
     s["other"] = [cid.decode("latin-1") for cid, body, _, _ in top
                   if not (cid == b"LIST" and data[body:body + 4] in lists)]
     s["tail"] = hashlib.sha256(data[riff_end:]).hexdigest()
@@ -243,44 +381,47 @@ def structure(data):
 
 
 def diff(orig, new, changes):
-    """Lines describing every difference; raises if one is not a planned change."""
+    """Lines describing every difference; raises if one is not a planned change: every record
+    must be unchanged and in place, apart from the planned root keys."""
     a, b = structure(orig), structure(new)
     lines, unexpected = [], []
-    if set(a) != set(b):
-        unexpected.append(f"parts differ: {sorted(set(a) ^ set(b))}")
-    for part in sorted(set(a) & set(b)):
-        if part == "INFO":
-            for k in sorted(set(a[part]) | set(b[part])):
-                if a[part].get(k) != b[part].get(k):
-                    old = a[part].get(k, b"").split(b"\0")[0]
-                    new_ = b[part].get(k, b"").split(b"\0")[0]
-                    msg = f"INFO/{k}: {old!r} -> {new_!r}"
-                    (lines if k in ("INAM", "ICMT") else unexpected).append(msg)
-        elif part == "pdta/shdr":
+    for part in ("sdta", "other", "tail"):
+        (lines if a[part] == b[part] else unexpected).append(
+            f"{part}: {'identical' if a[part] == b[part] else 'differs'}")
+    for k in sorted(set(a["INFO"]) | set(b["INFO"])):
+        if a["INFO"].get(k) != b["INFO"].get(k):
+            old = a["INFO"].get(k, b"").split(b"\0")[0]
+            new_ = b["INFO"].get(k, b"").split(b"\0")[0]
+            msg = f"INFO/{k}: {old!r} -> {new_!r}"
+            (lines if k in ("INAM", "ICMT") else unexpected).append(msg)
+    for cid in PDTA:
+        ra, rb = a["pdta"][cid], b["pdta"][cid]
+        name = "pdta/" + cid.decode("latin-1")
+        if cid == b"shdr":
             planned = {c["index"]: c for c in changes}
-            if len(a[part]) != len(b[part]):
+            if len(ra) != len(rb):
                 unexpected.append("shdr record count differs")
                 continue
-            for ra, rb in zip(a[part], b[part]):
-                if ra["raw"] == rb["raw"]:
+            changed = 0
+            for x, y in zip(shdr_records(ra), shdr_records(rb)):
+                if x["raw"] == y["raw"]:
                     continue
-                c = planned.get(ra["index"])
-                rest_a = ra["raw"][:SHDR_ROOT_OFFSET] + ra["raw"][SHDR_CORRECTION_OFFSET + 1:]
-                rest_b = rb["raw"][:SHDR_ROOT_OFFSET] + rb["raw"][SHDR_CORRECTION_OFFSET + 1:]
-                if c is None or rest_a != rest_b or (rb["root"], rb["correction"]) != (
+                changed += 1
+                c = planned.get(x["index"])
+                rest_a = x["raw"][:SHDR_ROOT_OFFSET] + x["raw"][SHDR_CORRECTION_OFFSET + 1:]
+                rest_b = y["raw"][:SHDR_ROOT_OFFSET] + y["raw"][SHDR_CORRECTION_OFFSET + 1:]
+                if c is None or rest_a != rest_b or (y["root"], y["correction"]) != (
                         c["new_root"], c["new_correction"]):
-                    unexpected.append(f"shdr[{ra['index']}] {ra['name']!r} changed unexpectedly")
+                    unexpected.append(f"shdr[{x['index']}] {x['name']!r} changed unexpectedly")
                 else:
-                    lines.append(f"shdr[{ra['index']}] {ra['name']}: root {ra['root']} -> "
-                                 f"{rb['root']}, correction {ra['correction']:+d} -> "
-                                 f"{rb['correction']:+d} cents")
-            changed = sum(1 for ra, rb in zip(a[part], b[part]) if ra["raw"] != rb["raw"])
+                    lines.append(f"shdr[{x['index']}] {x['name']}: root {x['root']} -> "
+                                 f"{y['root']}, correction {x['correction']:+d} -> "
+                                 f"{y['correction']:+d} cents")
             if changed != len(changes):
                 unexpected.append(f"{changed} shdr records changed, {len(changes)} planned")
-        elif a[part] != b[part]:
-            unexpected.append(f"{part} differs")
-        else:
-            lines.append(f"{part}: identical")
+            continue
+        (lines if ra == rb else unexpected).append(
+            f"{name}: {'identical' if ra == rb else 'differs'}")
     if unexpected:
         raise HotfixError("unexpected differences:\n  " + "\n  ".join(unexpected))
     return lines
@@ -290,7 +431,7 @@ def _note(m):
     return "C C# D D# E F F# G G# A A# B".split()[m % 12] + str(m // 12 - 1)
 
 
-def report(changes, fields, diff_lines, digest_in, digest_out):
+def report(changes, fields, diff_lines, digest_in, digest_out, zones_checked):
     out = [f"# {LABEL}: structural diff", "", f"Reference pitch: {REFERENCE}.", "",
            f"- original SHA-256: `{digest_in}`", f"- adjusted SHA-256: `{digest_out}`", "",
            "| Sample | Kind | Tune value | Root key | Measured, from the root key | Correction "
@@ -301,6 +442,10 @@ def report(changes, fields, diff_lines, digest_in, digest_out):
                    f"{c['new_root']} ({_note(c['new_root'])}) | {c['cents_off_root']:+d}¢ | "
                    f"{c['old_correction']:+d} → {c['new_correction']:+d}¢ | "
                    f"{c['playback_change_cents']:+d}¢ |")
+    if zones_checked is not None:
+        out += ["", f"Every instrument zone that plays a changed sample ({zones_checked} zones) "
+                "sets its own root key or has a scale tuning of 0, so the new root keys do not "
+                "change playback."]
     out += ["", "INFO:", ""]
     out += [f"- {k}: `{old}` → `{new}`" for k, (old, new) in fields.items()]
     out += ["", "Parsed structures compared:", "", "```"] + diff_lines + ["```", ""]
@@ -331,8 +476,8 @@ def main(argv):
             tunings = json.load(f)
         with open(args.original, "rb") as f:
             orig = f.read()
-        new, changes, fields = build(orig, tunings, kinds, confidences,
-                                     not args.with_correction)
+        new, changes, fields, zones_checked = build(
+            orig, tunings, kinds, confidences, not args.with_correction)
         if args.check:
             with open(args.check, "rb") as f:
                 if f.read() != new:
@@ -345,15 +490,17 @@ def main(argv):
     except KeyError as e:
         print(f"soundfont_hotfix: unknown value {e}", file=sys.stderr)
         return 2
-    except (HotfixError, OSError, ValueError, struct.error) as e:
+    except (HotfixError, OSError, ValueError, struct.error, UnicodeError) as e:
         print(f"soundfont_hotfix: {e}", file=sys.stderr)
         return 1
     d_in, d_out = hashlib.sha256(orig).hexdigest(), hashlib.sha256(new).hexdigest()
     if args.report:
         with open(args.report, "w", encoding="utf-8") as f:
-            f.write(report(changes, fields, lines, d_in, d_out))
-    print(f"{len(changes)} sample headers changed; INAM and ICMT changed; "
-          f"everything else identical. {d_in[:12]} -> {d_out[:12]}")
+            f.write(report(changes, fields, lines, d_in, d_out, zones_checked))
+    msg = (f"; the {zones_checked} zones that play them keep their pitch"
+           if zones_checked is not None else "")
+    print(f"{len(changes)} sample headers changed{msg}; INAM and ICMT changed; everything else "
+          f"identical. {d_in[:12]} -> {d_out[:12]}")
     return 0
 
 

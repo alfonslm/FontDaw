@@ -106,7 +106,7 @@ public:
     //!  1. Remember the change's index in its holder's el() (N4), and take it off raw (MeasureBase::
     //!     remove). The entry at the rest's tick stays.
     //!  2a. **Dropped**, when the target has its own change of that staff: the held change leaves the
-    //!      score. It gets a copy of its type, as a change off a measure must (FD-228, editmeasures.cpp's
+    //!      score. It gets a copy of its type, as a change off a measure must (FD-296 dangling-staff-types, editmeasures.cpp's
     //!      detachStaffTypeChanges: setStaffType(new StaffType(*st), true)), and the command owns it (S1).
     //!      (The caller pushed Unlink before, and Link to the own change after, as above.)
     //!  2b. **Moved**: parent it to the target and add it there with Measure::add, which points it at the
@@ -130,7 +130,7 @@ public:
     //!      when a rest is re-spanned, so a re-spanned rest counts as the same); otherwise, when layout
     //!      has detached the rest meanwhile, put it raw onto the first bar's el() instead: same tick, same
     //!      entry, no rescale. Record where it went (m_home), so the next redo takes it from there. Then
-    //!      re-point it at the rest's entry, which 3' re-inserted (FD-228, attachStaffTypeChanges:
+    //!      re-point it at the rest's entry, which 3' re-inserted (FD-296, attachStaffTypeChanges:
     //!      entry = staff->setStaffType(tick, *copy); stc->setStaffType(entry, false)) (M2, N3).
     //!  4'. As 4. m_applied = false.
     //! Reachable: step 1 moves a change; step 2 cuts bars under minEmptyMeasures; undoing step 2 makes a new

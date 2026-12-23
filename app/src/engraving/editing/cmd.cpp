@@ -98,6 +98,7 @@
 #include "transpose.h"
 
 #include "log.h"
+#include "engraving/infrastructure/layoutwritetrap.h" // FontDaw (0.1.3 step 0)
 
 using namespace muse::io;
 using namespace mu::engraving;
@@ -314,6 +315,7 @@ void Score::undo(UndoableCommand* cmd) const
             LOGW() << "called outside of transaction";
         }
 
+        FD_LAYOUT_TRAP_UNDO(cmd); // FontDaw (0.1.3 step 0)
         cmd->redo();
         delete cmd;
         return;
@@ -356,7 +358,14 @@ void MasterScore::update(bool resetCmdState, bool layoutAllParts)
 
     deletePostponed(m_cmdState);
 
+    // TODO(FontDaw update window 4.10, docs/fontdaw/design/fsharp-rewrite/11-update-window.md): open parts that are not on screen are laid out on every edit here (6-11 % of an edit;
+    // FD-214). Marking them stale and laying them out when shown needs layout to stop writing undo commands first
+    // (03-history.md, "Layout purity"), so it is the last sub-step, with its own draft.
     bool updateAll = false;
+    // TODO(FontDaw 0.1.3 steps 3-6, docs/fontdaw/design/fsharp-rewrite/04-threading.md): Normalise first (inside a
+    // transaction); the layout model delta; open parts not on screen marked stale and laid out
+    // when shown (FD-214, step 4, classic too); line view through FsLayoutEngine::update (step 6), which posts the
+    // delta to the layout thread and waits up to the edit deadline (10-architecture.md, "One edit, step by step").
     if (m_cmdState.layoutRange()) {
         for (Score* s : scoreList()) {
             if (s != this && !s->isOpen() && scoreList().size() > 1 && !layoutAllParts) {
@@ -364,6 +373,12 @@ void MasterScore::update(bool resetCmdState, bool layoutAllParts)
             }
             s->doLayoutRange(m_cmdState.startTick(), m_cmdState.endTick());
         }
+        // TODO(FontDaw update window 4.1, docs/fontdaw/design/fsharp-rewrite/11-update-window.md): NOT the repaint's path. The viewer loops below reach nothing in
+        // the app (no app score has a viewer; addViewer is called only by the example view), so nothing changes
+        // here. What this place must do in a Window run: add the run's ChangedArea::repaintRect to the score's
+        // pending changed area (UpdateWindow::addChangedArea), a UNION, because several layouts can run before the
+        // view is told once (NotationUndoStack::undoRedoToIndex). The view is told through
+        // Notation::notationChanged (the markers in notationundostack.cpp and notationinteraction.cpp).
         updateAll = true;
     }
 

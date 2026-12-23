@@ -270,10 +270,53 @@ bool Score::checkKeys()
 }
 
 //---------------------------------------------------------
+//   addGapRestWhenReading
+//---------------------------------------------------------
+
+void Measure::addGapRestWhenReading(Rest* rest, const Fraction& tick)
+{
+    // FontDaw (FD-314 load-rest-over-note): the rest goes into the measure that is read and nowhere else. Score::undoAddCR
+    // would add it to the linked staves too, on top of what is there: to notes of the main score, when a part is read
+    // whose voice 1 is another voice of the main score (its voices are not mapped yet at this point).
+    // The rest is only linked to the one that fills the same gap in a linked staff, if there is one.
+    if (track2voice(rest->track()) == 0) {
+        rest->setGap(false);
+    }
+    getSegment(SegmentType::ChordRest, tick)->add(rest);
+
+    const Staff* ownStaff = rest->staff();
+    for (const Staff* staff : ownStaff->staffList()) {
+        if (staff == ownStaff) {
+            continue;
+        }
+
+        const track_idx_t linkedTrack = ownStaff->getLinkedTrackInStaff(staff, rest->track());
+        if (linkedTrack == muse::nidx || track2staff(linkedTrack) != staff->idx()) {
+            continue;
+        }
+
+        const bool sameScore = staff->score() == score();
+        const Measure* m = sameScore ? this : staff->score()->tick2measure(tick);
+        const Segment* seg = m ? m->findSegment(SegmentType::ChordRest, tick) : nullptr;
+        EngravingItem* item = seg ? seg->element(linkedTrack) : nullptr;
+        if (!item || !item->isRest() || item->findLinkedInStaff(ownStaff)) {
+            continue;
+        }
+
+        const Rest* other = toRest(item);
+        if (other->ticks() == rest->ticks() && (sameScore || (other->isGap() && rest->isGap()))) {
+            rest->linkTo(item);
+            break;
+        }
+    }
+}
+
+//---------------------------------------------------------
 //   fillGap
 //---------------------------------------------------------
 
-void Measure::fillGap(const Fraction& rtickStart, const Fraction& len, track_idx_t track, const Fraction& stretch, bool useGapRests)
+void Measure::fillGap(const Fraction& rtickStart, const Fraction& len, track_idx_t track, const Fraction& stretch, bool useGapRests,
+                      bool reading)
 {
     LOGN("measure %6d pos %d, len %d/%d, stretch %d/%d track %zu",
          tick().ticks(),
@@ -292,7 +335,11 @@ void Measure::fillGap(const Fraction& rtickStart, const Fraction& len, track_idx
         rest->setDurationType(d);
         rest->setTrack(track);
         rest->setGap(useGapRests);
-        score()->undoAddCR(rest, this, curTick);
+        if (reading) { // FontDaw (FD-314)
+            addGapRestWhenReading(rest, curTick);
+        } else {
+            score()->undoAddCR(rest, this, curTick);
+        }
         curTick += rest->actualTicks();
     }
 }
@@ -302,9 +349,10 @@ void Measure::fillGap(const Fraction& rtickStart, const Fraction& len, track_idx
 //    after opening / paste and every read operation
 //    this method checks for gaps and fills them
 //    with invisible rests
+//    reading: only this score gets the rests, not its linked staves (FontDaw, FD-314)
 //---------------------------------------------------------
 
-void Measure::checkMeasure(staff_idx_t staffIdx, bool useGapRests)
+void Measure::checkMeasure(staff_idx_t staffIdx, bool useGapRests, bool reading)
 {
     if (isMMRest()) {
         return;
@@ -335,7 +383,7 @@ void Measure::checkMeasure(staff_idx_t staffIdx, bool useGapRests)
             } else if (currentPos > expectedPos) {
                 LOGN("in measure underrun %6d at %d-%d track %zu", tick().ticks(),
                      (currentPos / stretch).ticks(), (expectedPos / stretch).ticks(), track);
-                fillGap(expectedPos, currentPos - expectedPos, track, stretch, useGapRests);
+                fillGap(expectedPos, currentPos - expectedPos, track, stretch, useGapRests, reading);
                 if (currentPos >= f) {
                     break;
                 }
@@ -353,7 +401,7 @@ void Measure::checkMeasure(staff_idx_t staffIdx, bool useGapRests)
         if (f > expectedPos) {
             // don't fill empty voices (except for the 1st)
             if (expectedPos.isNotZero() || track2voice(track) == 0) {
-                fillGap(expectedPos, f - expectedPos, track, stretch);
+                fillGap(expectedPos, f - expectedPos, track, stretch, true, reading);
             }
         } else if (f < expectedPos) {
             LOGD("measure overrun %6d, %d > %d, track %zu", tick().ticks(), expectedPos.ticks(), f.ticks(), track);

@@ -41,6 +41,7 @@ std::vector<ClipView> clipViews(const Track& track, const IAudioAssetStore* stor
         v.lengthSecs = clip.timelineLength().raw();
         v.sourceOffsetSecs = clip.sourceOffset.raw();
         v.muted = clip.muted;
+        v.timeLeftBelow = clip.timeLeftBelow;
         v.missing = !asset || asset->offline; // blocked implies offline
         result.push_back(std::move(v));
     }

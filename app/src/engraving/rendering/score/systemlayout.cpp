@@ -999,6 +999,11 @@ void SystemLayout::layoutLyrics(const ElementsToLayout& elements, LayoutContext&
     // NOTE: loop on a *copy* of unmanagedSpanners because in some cases
     // the underlying operation may invalidate some of the iterators.
     // TODO: figure out why lyrics lines are in this "unmanagedSpanners" container
+    // TODO(FontDaw update window 4.4, docs/fontdaw/design/fsharp-rewrite/11-update-window.md): every lyrics dash and melisma line of the score is laid out here on each edit, and
+    // computeVerticalPositions below places every verse of every staff over the whole system (about 15 % of an edit).
+    // In a Window run: only DependencyWindow::lyricsLines; and the vertical placement goes through
+    // BarCache::updateLyrics for the range's bars and BarCache::highestVerse / verseOffset for the system
+    // (window/barcache.h; marker in lyricslayout.cpp).
     bool dashOnFirstNoteSyllable = ctx.conf().style().styleB(Sid::lyricsShowDashIfSyllableOnFirstNote);
     std::set<Spanner*> unmanagedSpanners = ctx.dom().unmanagedSpanners();
     for (Spanner* sp : unmanagedSpanners) {
@@ -1638,6 +1643,10 @@ void SystemLayout::collectSpannersToLayout(ElementsToLayout& elements, const Lay
 {
     const System* system = elements.system;
 
+    // TODO(FontDaw update window 4.5, docs/fontdaw/design/fsharp-rewrite/11-update-window.md): this is upstream's own TODO. In a Window run (UpdateWindow::tierFor), stick and etick are the
+    // run's range (DependencyWindow::build, window/dependencywindow.h; it adds no bars), so only spanners that overlap
+    // it are sorted into `elements`; every other spanner keeps its segments (the system is not cleared, 4.6a), which
+    // shift with their bars (4.7).
     // NOTE: in continuous view, this means we layout spanners for the entire score.
     // TODO: find way to optimize this and only layout where necessary.
     Fraction stick = system->measures().front()->tick();
@@ -1900,6 +1909,9 @@ void SystemLayout::layoutNoteAnchoredSpanners(System* system, Chord* chord)
     }
 }
 
+// TODO(FontDaw update window 4.5, docs/fontdaw/design/fsharp-rewrite/11-update-window.md): called from layoutSystemElements in line view, this walks every chord of the score from the
+// first bar and lays out its ties and note-anchored spanners, whatever the range. In a Window run it walks
+// DependencyWindow::chordsWithNoteSpanners.
 void SystemLayout::doLayoutNoteSpannersLinear(System* system, LayoutContext& ctx)
 {
     constexpr Fraction start = Fraction(0, 1);
@@ -1929,7 +1941,7 @@ void SystemLayout::processLines(System* system, LayoutContext& ctx, const std::v
     std::vector<SpannerSegment*> segments;
     for (Spanner* sp : lines) {
         SpannerSegment* ss = TLayout::layoutSystem(sp, system, ctx);        // create/layout spanner segment for this system
-        if (ss->autoplace()) {
+        if (ss->autoplaceApplies() && ss->autoplace()) {
             segments.push_back(ss);
         }
     }
@@ -2323,6 +2335,11 @@ void SystemLayout::layout2(System* system, LayoutContext& ctx)
             // the result is space is good to start and grows as needed
             // it does not, however, shrink when possible - only by trigger a full layout
             // (such as by toggling to page view and back)
+            // TODO(FontDaw update window 4.3, docs/fontdaw/design/fsharp-rewrite/11-update-window.md): in line view this compares the skylines of two staves over the whole score, and the
+            // loop over system->measures() above reads every bar's spacers, on every edit (22-24 % of an edit with
+            // minVertSpaceForCrossStaffBeams below). In a Window run both come from BarCache::systemDistance, a fold
+            // in bar order over per-bar entries defined on the bar widened by the clearance (window/barcache.h).
+            // continuousDist below ("it does not, however, shrink") is the behaviour FD-255 asks the owner about.
             const double minHorizontalClearance = ctx.conf().styleAbsolute(Sid::skylineMinHorizontalClearance);
             double d = ss->skyline().minDistance(system->System::staff(si2)->skyline(), minHorizontalClearance);
             if (ctx.conf().isLineMode()) {
@@ -2456,7 +2473,7 @@ void SystemLayout::restoreLayout2(System* system, LayoutContext& ctx)
     SystemHeaderLayout::setInstrumentNamesVerticalPos(system, ctx);
 }
 
-void SystemLayout::setMeasureHeight(System* system, double height, const LayoutContext& ctx)
+void SystemLayout::setMeasureHeight(System* system, double height, LayoutContext& ctx)
 {
     double spatium = system->spatium();
     for (MeasureBase* m : system->measures()) {

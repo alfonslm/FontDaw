@@ -567,7 +567,7 @@ QString NotationProject::displayName() const
 {
     if (isNewlyCreated()) {
         if (m_path.empty()) {
-            QString workTitle = m_masterNotation->notation()->workTitle();
+            QString workTitle = m_masterNotation->notation()->workTitle().toQString();
             if (workTitle.isEmpty()) {
                 return scoreDefaultTitle();
             }
@@ -811,6 +811,8 @@ Ret NotationProject::saveScore(const muse::io::path_t& path, const std::string& 
     return doSave(path, ioMode, generateBackup, createThumbnail, isAutosave, ctx);
 }
 
+// TODO(FontDaw 0.1.3 steps 4-6, docs/fontdaw/design/fsharp-rewrite/02-boundary.md): before writing, ensureLaidOut
+// for the thumbnail's range and the writers' listed exceptions ("The writers read layout"), not a full flush.
 Ret NotationProject::doSave(const muse::io::path_t& path, engraving::MscIoMode ioMode,
                             bool generateBackup, bool createThumbnail, bool isAutosave,
                             const write::WriteContext* ctx)
@@ -1250,7 +1252,7 @@ Ret NotationProject::exportProject(const muse::io::path_t& path, const std::stri
         return false;
     }
 
-    Ret ret = writer->write(m_masterNotation->notation(), outBuf);
+    Ret ret = writer->writeSync(m_masterNotation->notation(), outBuf);
     if (!ret) {
         return ret;
     }

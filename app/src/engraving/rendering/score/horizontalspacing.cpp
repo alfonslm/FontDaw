@@ -46,6 +46,8 @@
 using namespace mu::engraving;
 using namespace mu::engraving::rendering::score;
 
+// TODO(FontDaw 0.1.3 step 2, docs/fontdaw/design/fsharp-rewrite/05-correctness.md): shadow-mode capture point (inputs
+// at entry, outputs at exit) for the F# HorizontalSpacing; step 7 adds FD-223's lyrics gap here too.
 double HorizontalSpacing::computeSpacingForFullSystem(System* system, double stretchReduction, double squeezeFactor,
                                                       bool overrideMinMeasureWidth)
 {
@@ -1520,7 +1522,7 @@ void HorizontalSpacing::computeNotePadding(const Note* note, const EngravingItem
         padding = std::max(padding, static_cast<double>(style.styleAbsolute(Sid::graceToMainNoteDist)));
     }
 
-    if (!note->fretString().empty() && item2->isNote()) { // This is a TAB fret mark
+    if (!note->ldata()->fretString.value().empty() && item2->isNote()) { // This is a TAB fret mark
         static constexpr double tabFretPaddingIncrease = 1.5; // TODO: style?
         padding *= tabFretPaddingIncrease;
     }

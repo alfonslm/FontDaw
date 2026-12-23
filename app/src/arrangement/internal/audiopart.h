@@ -62,4 +62,8 @@ const engraving::Part* findAudioPart(const engraving::Score* score, const Track&
 //! name the same part (a link left broken by undoing an import, then a new import reusing the
 //! freed id; or a file saved that way), the first track keeps it and the others get nullptr.
 std::vector<const engraving::Part*> resolveAudioParts(const engraving::Score* score, const TrackList& tracks);
+
+//! The score's audio parts that no track shows (after resolveAudioParts), in score order (Batch 2
+//! S2, rule 1 on open: each gets an empty track).
+std::vector<const engraving::Part*> audioPartsWithoutTrack(const engraving::Score* score, const TrackList& tracks);
 }

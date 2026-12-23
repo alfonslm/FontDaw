@@ -43,6 +43,7 @@
 #include "notation/inotationundostack.h"
 #include "engraving/dom/fontdawaudiostaff.h"
 #include "engraving/dom/masterscore.h"
+#include "engraving/editing/editpart.h"
 #include "engraving/dom/part.h"
 #include "engraving/tests/utils/scorerw.h"
 #include "engraving/editing/transaction/undostack.h"
@@ -87,6 +88,7 @@ public:
     static constexpr int BAR = 1920;
 
     muse::audio::secs_t playedTickToSec(muse::midi::tick_t tick) const override { return muse::audio::secs_t(tick / TICKS_PER_SEC); }
+    muse::audio::secs_t utickToSec(muse::midi::tick_t utick) const override { return playedTickToSec(utick); } // expanded = played here
     muse::midi::tick_t secToPlayedTick(muse::audio::secs_t sec) const override
     {
         return static_cast<muse::midi::tick_t>(std::llround(sec.raw() * TICKS_PER_SEC));
@@ -1281,9 +1283,10 @@ public:
         : m_score(score) {}
 
     bool canUndo() const override { return false; }
-    void undo(engraving::EditData*) override {}
+    // Ctrl+Z as the app does it: the score's step, then the notification (S2, finding 6)
+    void undo(engraving::EditData* ed) override { m_score->undoRedo(true, ed); m_undoRedo.notify(); }
     bool canRedo() const override { return false; }
-    void redo(engraving::EditData*) override {}
+    void redo(engraving::EditData* ed) override { m_score->undoRedo(false, ed); m_undoRedo.notify(); }
     void undoRedoToIndex(size_t, engraving::EditData*) override {}
     Ret transaction(const TranslatableString&, std::function<void(engraving::Transaction&)>) override { return make_ok(); }
     void prepareChanges(const TranslatableString& name) override { m_score->startCmd(name); ++prepared; }
@@ -1301,13 +1304,14 @@ public:
     const TranslatableString lastActionNameAtIdx(size_t) const override { return {}; }
     async::Notification stackChanged() const override { return {}; }
     async::Channel<engraving::ScoreChanges> changesChannel() const override { return {}; }
-    async::Notification undoRedoNotification() const override { return {}; }
+    async::Notification undoRedoNotification() const override { return m_undoRedo; }
 
     int prepared = 0;
     int committed = 0;
 
 private:
     engraving::Score* m_score = nullptr;
+    async::Notification m_undoRedo;
 };
 }
 
@@ -1384,6 +1388,9 @@ TEST_F(Arrangement_ControllerTests, AnImportAfterAnUndoneOneDoesNotShareItsPart)
     pump();
     const muse::ID firstPart = m_arrangement->track(first)->partId;
     ASSERT_TRUE(firstPart.isValid());
+    // Fable check of #301, finding 1: addMissingAudioParts links the track itself; S2's rule
+    // must not give the part a second track
+    EXPECT_EQ(m_arrangement->tracks().size(), 1u);
 
     // Ctrl+Z: the part goes, the track stays and still names it
     engraving::EditData ed;
@@ -1398,6 +1405,7 @@ TEST_F(Arrangement_ControllerTests, AnImportAfterAnUndoneOneDoesNotShareItsPart)
     const muse::ID secondPart = m_arrangement->track(second)->partId;
     ASSERT_TRUE(secondPart.isValid());
     EXPECT_EQ(secondPart, firstPart); // the case to guard against
+    EXPECT_EQ(m_arrangement->tracks().size(), 2u); // one track per part, no extra empty one
 
     // ... and the first track no longer names it
     EXPECT_FALSE(m_arrangement->track(first)->partId.isValid());
@@ -1581,6 +1589,64 @@ TEST_F(Arrangement_ControllerTests, UndoingARemovedTrackBringsBackItsMixerSettin
     score->undoRedo(true, &ed);
     pump();
     EXPECT_FLOAT_EQ(m_audioSettings->trackOutputParams(key).volume.raw(), -9.f);
+
+    ON_CALL(*m_masterNotation, masterScore()).WillByDefault(Return(nullptr));
+    delete score;
+}
+
+// S2 step 6: removing an audio part removes its track (AudioPartRule); one undo brings back the
+// part, the track and the strip's settings, on the part's key (Fable check of #301, finding 6:
+// the key is looked up again after undo, once the part is back)
+TEST_F(Arrangement_ControllerTests, UndoingARemovedAudioPartBringsBackItsStripOnThePartsKey)
+{
+    engraving::MasterScore* score = engraving::ScoreRW::readScore(u"data/repeats_tempo.mscx");
+    ASSERT_TRUE(score);
+    auto undo = std::make_shared<ScoreUndoStackFake>(score);
+    ON_CALL(*m_masterNotation, masterScore()).WillByDefault(Return(score));
+    ON_CALL(*m_notation, undoStack()).WillByDefault(Return(notation::INotationUndoStackPtr(undo)));
+    // A playback, so the controller binds the score's time map and its undo/redo notification
+    auto notationPlayback = std::make_shared<RepeatedScorePlayback>();
+    ON_CALL(*m_masterNotation, playback()).WillByDefault(Return(notation::INotationPlaybackPtr(notationPlayback)));
+    m_controller->setAddAudioStavesOnOpen(true);
+
+    const ArrTrackId track = addWholeFileTrack();
+    m_currentProjectChanged.notify(); // gives the track its part
+    pump();
+    const muse::ID partId = m_arrangement->track(track)->partId;
+    ASSERT_TRUE(partId.isValid());
+    const engraving::InstrumentTrackId key { partId, engraving::FONTDAW_AUDIO_INSTRUMENT_ID };
+
+    project::AudioOutputParams params;
+    params.volume = volume_db_t::make(-9.f);
+    m_audioSettings->setTrackOutputParams(key, params, false);
+    m_soloMuteState->setTrackSoloMuteState(key, { true /*mute*/, false /*solo*/ });
+
+    engraving::Part* part = score->partById(partId);
+    ASSERT_TRUE(part);
+    score->startCmd(TranslatableString::untranslatable("remove"));
+    engraving::EditPart::removeParts(score->transactionManager()->currentOrDummyTransaction(), score, { part });
+    score->endCmd();
+    pump();
+    EXPECT_FALSE(m_arrangement->track(track));
+    EXPECT_FALSE(m_audioSettings->trackHasExistingOutputParams(key));
+    EXPECT_FALSE(m_soloMuteState->trackSoloMuteStateExists(key));
+
+    engraving::EditData ed;
+    undo->undo(&ed);
+    pump();
+    ASSERT_TRUE(m_arrangement->track(track));
+    EXPECT_EQ(m_arrangement->track(track)->partId, partId);
+    // On the part's key, not the partless one the track had while its part was not back yet
+    EXPECT_FALSE(m_audioSettings->trackHasExistingOutputParams(audioTrackKey(track)));
+    ASSERT_TRUE(m_audioSettings->trackHasExistingOutputParams(key));
+    EXPECT_FLOAT_EQ(m_audioSettings->trackOutputParams(key).volume.raw(), -9.f);
+    ASSERT_TRUE(m_soloMuteState->trackSoloMuteStateExists(key));
+    EXPECT_TRUE(m_soloMuteState->trackSoloMuteState(key).mute);
+
+    undo->redo(&ed);
+    pump();
+    EXPECT_FALSE(m_arrangement->track(track));
+    EXPECT_FALSE(m_audioSettings->trackHasExistingOutputParams(key));
 
     ON_CALL(*m_masterNotation, masterScore()).WillByDefault(Return(nullptr));
     delete score;

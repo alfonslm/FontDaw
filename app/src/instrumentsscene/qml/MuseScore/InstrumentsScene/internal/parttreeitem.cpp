@@ -21,8 +21,12 @@
  */
 #include "parttreeitem.h"
 
+#include <algorithm>
+
+#include "engraving/dom/fontdawaudiostaff.h"
 #include "async/notifylist.h"
 
+#include "engraving/dom/engravingitem.h"
 #include "engraving/dom/sharedpart.h"
 
 #include "notation/inotation.h"
@@ -38,6 +42,8 @@ using namespace muse;
 PartTreeItem::PartTreeItem(IMasterNotationPtr masterNotation, INotationPtr notation, QObject* parent, LayoutPanelItemType::ItemType type)
     : AbstractLayoutPanelTreeItem(type, masterNotation, notation, parent), Contextable(iocCtxForQmlObject(this))
 {
+    setSettingsAvailable(true);
+    setIsExpandable(true);
     setIsSelectable(true);
 
     listenVisibilityChanged();
@@ -57,7 +63,7 @@ void PartTreeItem::init(const notation::Part* masterPart)
     }
 
     bool visible = m_partExists && part->getProperty(Pid::VISIBLE).toBool();
-    bool enabled = !(part->sharedPart() && part->sharedPart()->enabled());
+    bool enabled = !isCombinedOntoSharedStaves(part);
 
     setId(part->id());
 
@@ -66,10 +72,17 @@ void PartTreeItem::init(const notation::Part* masterPart)
 
     setIsVisible(visible);
     setIsEnabled(enabled);
-    setSettingsAvailable(m_partExists);
-    setSettingsEnabled(m_partExists);
-    setIsExpandable(m_partExists);
     setIsRemovable(m_partExists);
+    setSettingsEnabled(m_partExists);
+
+    // FontDaw S2: an audio track's row (picture 2b) has nothing to expand and shows the waveform
+    // symbol; its settings popup shows the names and Number only. Renaming renames the part only:
+    // arrangement's AudioPartRule renames the track in the same transaction (Fable check of #301,
+    // finding 5), so instrumentsscene does not depend on the arrangement
+    m_isAudio = mu::engraving::isAudioPart(part);
+    if (m_isAudio) {
+        setIsExpandable(false);
+    }
 
     m_part = part;
     m_ignoreVisibilityChange = false;
@@ -78,6 +91,11 @@ void PartTreeItem::init(const notation::Part* masterPart)
 const Part* PartTreeItem::part() const
 {
     return m_part;
+}
+
+bool PartTreeItem::existsInScore() const
+{
+    return m_partExists;
 }
 
 LayoutPanelItemType::SharedGroupRole PartTreeItem::sharedGroupRole() const
@@ -109,7 +127,16 @@ void PartTreeItem::onScoreChanged(const mu::engraving::ScoreChanges&)
 
     setTitle(m_part->partName().simplified());
     updateVisibility();
-    setIsEnabled(!(m_part->sharedPart() && m_part->sharedPart()->enabled()));
+    setIsEnabled(!isCombinedOntoSharedStaves(m_part));
+}
+
+bool PartTreeItem::isCombinedOntoSharedStaves(const Part* part) const
+{
+    if (!notation()->isMaster()) {
+        return false;
+    }
+
+    return part->sharedPart() && part->sharedPart()->enabled();
 }
 
 void PartTreeItem::updateVisibility()
@@ -192,17 +219,7 @@ size_t PartTreeItem::resolveNewPartIndex(const ID& partId) const
     return parts.size();
 }
 
-void PartTreeItem::moveChildren(int sourceRow, int count, AbstractLayoutPanelTreeItem* destinationParent,
-                                int destinationRow, bool updateNotation)
-{
-    AbstractLayoutPanelTreeItem::moveChildren(sourceRow, count, destinationParent, destinationRow, updateNotation);
-
-    if (updateNotation) {
-        applyToScore();
-    }
-}
-
-void PartTreeItem::applyToScore()
+void PartTreeItem::applyChildrenOrderToScore()
 {
     IDList staffIds;
     for (const AbstractLayoutPanelTreeItem* child : childItems()) {
@@ -214,32 +231,74 @@ void PartTreeItem::applyToScore()
     notation()->parts()->reorderStaves(staffIds);
 }
 
-void PartTreeItem::removeChildren(int row, int count, bool deleteChild)
+bool PartTreeItem::needsRemovalConfirmation() const
 {
-    IDList stavesIds;
-
-    for (int i = row; i < row + count; ++i) {
-        stavesIds.push_back(childAtRow(i)->id());
-    }
-
-    // Remove the children first, then remove the staves
-    // so we don't try to remove them twice when notified by removeStaves()
-    AbstractLayoutPanelTreeItem::removeChildren(row, count, deleteChild);
-
-    if (deleteChild) {
-        masterNotation()->parts()->removeStaves(stavesIds);
-    }
+    // Also removed from the part scores
+    return !masterNotation()->excerpts().empty();
 }
 
-bool PartTreeItem::canAcceptDrop(const QVariant& obj) const
+void PartTreeItem::removeChildrenFromScore(const QList<AbstractLayoutPanelTreeItem*>& children)
 {
-    if (auto item = dynamic_cast<const AbstractLayoutPanelTreeItem*>(obj.value<QObject*>())) {
-        if (item->type() == LayoutPanelItemType::SYSTEM_OBJECTS_LAYER) {
-            return true;
-        }
+    INotationParts::ItemsRemoval removal;
+
+    for (const AbstractLayoutPanelTreeItem* child : children) {
+        removal.staffIds.push_back(child->id());
     }
 
-    return AbstractLayoutPanelTreeItem::canAcceptDrop(obj);
+    masterNotation()->parts()->removeItems(removal);
+}
+
+bool PartTreeItem::canAcceptDrop(const AbstractLayoutPanelTreeItem* dragged, LayoutPanelItemType::DropPosition) const
+{
+    // Only from above: resolveMove() puts it after the group
+    return !groupToJoin(dragged) || dragged->row() < row();
+}
+
+AbstractLayoutPanelTreeItem* PartTreeItem::dropTarget(const AbstractLayoutPanelTreeItem* dragged,
+                                                      LayoutPanelItemType::DropPosition position) const
+{
+    return position == LayoutPanelItemType::ON_ITEM ? groupToJoin(dragged) : nullptr;
+}
+
+PartTreeItem* PartTreeItem::groupToJoin(const AbstractLayoutPanelTreeItem* dragged) const
+{
+    if (dragged->type() != LayoutPanelItemType::PART) {
+        return nullptr;
+    }
+
+    const PartTreeItem* draggedPart = static_cast<const PartTreeItem*>(dragged);
+    if (!notation()->parts()->canShareStaves(draggedPart->part())) {
+        return nullptr;
+    }
+
+    PartTreeItem* group = sharedGroupHeader();
+    if (!group || draggedPart->sharedGroupHeader() == group) {
+        return nullptr;
+    }
+
+    return group;
+}
+
+std::optional<AbstractLayoutPanelTreeItem::RowMove> PartTreeItem::resolveMove(int firstRow, int lastRow, int targetRow, bool isDrag) const
+{
+    if (childType(targetRow) == LayoutPanelItemType::CONTROL_ADD_STAFF) {
+        return std::nullopt;
+    }
+
+    return AbstractLayoutPanelTreeItem::resolveMove(firstRow, lastRow, targetRow, isDrag);
+}
+
+bool PartTreeItem::isSelectedInScore(const std::vector<mu::engraving::EngravingItem*>& selection) const
+{
+    return std::any_of(selection.cbegin(), selection.cend(), [this](const mu::engraving::EngravingItem* element) {
+        return element->part() && element->part()->id() == id();
+    });
+}
+
+bool PartTreeItem::isHiddenByCollapse() const
+{
+    const PartTreeItem* header = sharedGroupHeader();
+    return header && header != this && !header->isExpanded();
 }
 
 QString PartTreeItem::instrumentId() const

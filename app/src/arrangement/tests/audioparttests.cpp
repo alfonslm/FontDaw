@@ -22,9 +22,14 @@
 #include <gtest/gtest.h>
 #include <gmock/gmock.h>
 
+#include <algorithm>
+
 #include <QMimeData>
 
 #include "engraving/dom/fontdawaudiostaff.h"
+#include "engraving/dom/fontdawaudiotemplate.h"
+#include "engraving/dom/instrtemplate.h"
+#include "engraving/editing/editpart.h"
 #include "engraving/editing/paste.h"
 #include "engraving/editing/transaction/transaction.h"
 #include "engraving/internal/qmimedataadapter.h"
@@ -132,6 +137,50 @@ TEST(Arrangement_AudioPartTests, AddsAnAudioStaffAtTheEndFromExistingSettingsOnl
     for (const Part* p : score->parts()) {
         EXPECT_EQ(isAudioPart(p), p == part);
     }
+
+    delete score;
+}
+
+//! The settings (staff type flags, hide when empty) of a part made from the "Audio track" template
+//! equal those of addAudioPart's: both go through applyAudioStaffSettings. Rests are not compared:
+//! a part made before the measures exist has none to hide.
+TEST(Arrangement_AudioPartTests, TemplatePartAndAddedPartHaveTheSameStaffSettings)
+{
+    registerAudioTrackTemplate();
+    const InstrumentTemplate* templ = searchTemplate(FONTDAW_AUDIO_INSTRUMENT_ID);
+    ASSERT_TRUE(templ);
+
+    MasterScore* score = readTestScore();
+    ASSERT_TRUE(score);
+    Part* added = addInOneCommand(score, u"Added");
+
+    score->startCmd(muse::TranslatableString::untranslatable("insert audio part"));
+    EditPart::insertPart(score->transactionManager()->currentOrDummyTransaction(), score, templ, score->parts().size());
+    score->endCmd();
+    Part* inserted = score->parts().back();
+    ASSERT_TRUE(added);
+    ASSERT_TRUE(inserted);
+    ASSERT_TRUE(isAudioPart(inserted));
+    ASSERT_EQ(inserted->nstaves(), added->nstaves());
+
+    const Staff* a = added->staff(0);
+    const Staff* b = inserted->staff(0);
+    const StaffType* sa = a->staffType(Fraction(0, 1));
+    const StaffType* sb = b->staffType(Fraction(0, 1));
+    EXPECT_EQ(sa->group(), sb->group());
+    EXPECT_EQ(sa->lines(), sb->lines());
+    EXPECT_EQ(sa->genClef(), sb->genClef());
+    EXPECT_EQ(sa->genKeysig(), sb->genKeysig());
+    EXPECT_EQ(sa->genTimesig(), sb->genTimesig());
+    EXPECT_EQ(sa->invisible(), sb->invisible());
+    EXPECT_EQ(sa->showBarlines(), sb->showBarlines());
+    EXPECT_EQ(a->hideWhenEmpty(), b->hideWhenEmpty());
+    EXPECT_FALSE(sb->genClef());
+    EXPECT_TRUE(sb->invisible());
+
+    score->undoRedo(true, nullptr); // the insert alone
+    EXPECT_EQ(std::count(score->parts().begin(), score->parts().end(), inserted), 0);
+    EXPECT_EQ(score->parts().back(), added);
 
     delete score;
 }

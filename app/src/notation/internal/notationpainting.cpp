@@ -24,9 +24,8 @@
 #include "../iaudiostaffpainter.h"
 
 #include <algorithm>
+#include <cassert>
 #include <cmath>
-
-#include <QScreen>
 
 #include "engraving/dom/page.h"
 #include "engraving/dom/score.h"
@@ -140,7 +139,8 @@ bool NotationPainting::isPaintPageBorder() const
     return false;
 }
 
-void NotationPainting::doPaint(Painter* painter, const Options& opt, bool isOutput)
+void NotationPainting::doPaint(Painter* painter, const Options& opt,
+                               const muse::draw::Pixmap& pageWallpaper, bool isOutput)
 {
     TRACEFUNC;
     if (!score()) {
@@ -162,16 +162,16 @@ void NotationPainting::doPaint(Painter* painter, const Options& opt, bool isOutp
     // FontDaw (FD-233): the Draft view's sheets, all before any page, so an extended sheet never
     // covers the content of the page beside it
     if (!isOutput && !myopt.isPrinting && viewMode() == ViewMode::FLOAT) {
-        paintDraftSheets(painter, myopt.frameRect);
+        paintDraftSheets(painter, myopt.frameRect, pageWallpaper);
         // and the content beyond a page is drawn on its grown sheet, not clipped at the page's edge;
         // myopt and the lambda end with this paint
         myopt.pageDrawArea = [this](const Page* page) {
             return draftSheet(page);
         };
     }
-    myopt.onPaintPageSheet = [this, printPageBackground, glowInteraction, glowFrame](Painter* painter, const Page* page,
-                                                                                     const RectF& pageRect) {
-        paintPageSheet(painter, page, pageRect, printPageBackground);
+    myopt.onPaintPageSheet = [this, printPageBackground, pageWallpaper, glowInteraction, glowFrame](Painter* painter, const Page* page,
+                                                                                                    const RectF& pageRect) {
+        paintPageSheet(painter, page, pageRect, printPageBackground, pageWallpaper);
         if (glowInteraction) {
             glowInteraction->drawHoverGlow(painter, page, glowFrame);
         }
@@ -207,7 +207,8 @@ void NotationPainting::doPaint(Painter* painter, const Options& opt, bool isOutp
     }
 }
 
-void NotationPainting::paintPageSheet(Painter* painter, const Page* page, const RectF& pageRect, bool printPageBackground) const
+void NotationPainting::paintPageSheet(Painter* painter, const Page* page, const RectF& pageRect, bool printPageBackground,
+                                      const muse::draw::Pixmap& pageWallpaper) const
 {
     TRACEFUNC;
     if (score()->printing()) {
@@ -224,8 +225,8 @@ void NotationPainting::paintPageSheet(Painter* painter, const Page* page, const 
     // printed page's edge, and no page border.
     const ViewMode mode = viewMode();
     if (mode == ViewMode::FLOAT) {
-        const Color surface = configuration()->foregroundColor();
-        const Color notationColor = engravingConfiguration()->displayedDefaultColor(configuration()->shouldInvertScore());
+        const Color surface = notationViewConfiguration()->foregroundColor();
+        const Color notationColor = engravingConfiguration()->displayedDefaultColor(notationViewConfiguration()->shouldInvertScore());
         fontdaw::paintPageEnds(painter, pageRect, page->getDisplayPageNumber(),
                                fontdaw::pageEndColor(surface, notationColor), fontdaw::DRAFT_SHEET_INSET_PX);
         if (score()->showPageborders()) {
@@ -238,12 +239,11 @@ void NotationPainting::paintPageSheet(Painter* painter, const Page* page, const 
         return;
     }
 
-    if (configuration()->foregroundUseColor()) {
-        painter->fillRect(pageRect, mode == ViewMode::PAGE ? configuration()->paperColor() : configuration()->foregroundColor());
+    if (notationViewConfiguration()->foregroundUseColor()) {
+        painter->fillRect(pageRect, mode == ViewMode::PAGE ? notationViewConfiguration()->paperColor() : notationViewConfiguration()->foregroundColor());
     } else {
-        const QPixmap& wallpaper = configuration()->foregroundWallpaper();
-        if (!wallpaper.isNull()) {
-            painter->drawTiledPixmap(pageRect, wallpaper);
+        if (!pageWallpaper.isNull()) {
+            painter->drawTiledPixmap(pageRect, pageWallpaper);
         } else {
             //! NOTE We can use the color from the configuration,
             //! but in this case I believe it is better to use the "unassigned" color
@@ -257,7 +257,7 @@ void NotationPainting::paintPageSheet(Painter* painter, const Page* page, const 
 
     const double strokeWidth = 0.07 * DPMM;
     painter->setBrush(BrushStyle::NoBrush);
-    painter->setPen(Pen(configuration()->borderColor(), strokeWidth));
+    painter->setPen(Pen(notationViewConfiguration()->borderColor(), strokeWidth));
     painter->drawRect(pageRect);
 
     if (!score()->showPageborders()) {
@@ -275,17 +275,17 @@ void NotationPainting::paintPageSheet(Painter* painter, const Page* page, const 
     }
 }
 
-void NotationPainting::paintView(Painter* painter, const RectF& frameRect, bool isPrinting, bool isAutomation)
+void NotationPainting::paintView(Painter* painter, const ViewOptions& viewOpt)
 {
     Options opt;
     opt.isSetViewport = false;
     opt.isMultiPage = true;
-    opt.frameRect = frameRect;
+    opt.frameRect = viewOpt.frameRect;
     opt.deviceDpi = uiConfiguration()->logicalDpi();
-    opt.isPrinting = isPrinting;
-    opt.invertColors = fontdaw::viewInvertsScore(viewMode(), configuration()->shouldInvertScore()); // FontDaw (FD-174)
+    opt.isPrinting = viewOpt.isPrinting;
+    opt.invertColors = fontdaw::viewInvertsScore(viewMode(), notationViewConfiguration()->shouldInvertScore()); // FontDaw (FD-174)
 
-    if (isAutomation) {
+    if (viewOpt.isAutomation) {
         opt.overrideItemColor = [](const EngravingItem* item, Color defaultColor) {
             if (item->isDynamic() || item->isHairpinSegment()) {
                 return defaultColor;
@@ -295,37 +295,37 @@ void NotationPainting::paintView(Painter* painter, const RectF& frameRect, bool 
         };
     }
 
-    doPaint(painter, opt);
+    doPaint(painter, opt, viewOpt.pageWallpaper);
 }
 
 void NotationPainting::paintPdf(Painter* painter, const Options& opt)
 {
-    Q_ASSERT(opt.deviceDpi > 0);
+    assert(opt.deviceDpi > 0);
     Options myopt = opt;
     myopt.isSetViewport = true;
     myopt.isMultiPage = false;
     myopt.isPrinting = true;
-    doPaint(painter, myopt, true);
+    doPaint(painter, myopt, muse::draw::Pixmap(), true); // FontDaw: isOutput (S4)
 }
 
 void NotationPainting::paintPrint(Painter* painter, const Options& opt)
 {
-    Q_ASSERT(opt.deviceDpi > 0);
+    assert(opt.deviceDpi > 0);
     Options myopt = opt;
     myopt.isSetViewport = true;
     myopt.isMultiPage = false;
     myopt.isPrinting = true;
-    doPaint(painter, myopt, true);
+    doPaint(painter, myopt, muse::draw::Pixmap(), true); // FontDaw: isOutput (S4)
 }
 
 void NotationPainting::paintPng(Painter* painter, const Options& opt)
 {
-    Q_ASSERT(opt.deviceDpi > 0);
+    assert(opt.deviceDpi > 0);
     Options myopt = opt;
     myopt.isSetViewport = true;
     myopt.isMultiPage = false;
     myopt.isPrinting = true;
-    doPaint(painter, myopt, true);
+    doPaint(painter, myopt, muse::draw::Pixmap(), true); // FontDaw: isOutput (S4)
 }
 
 // FontDaw (FD-174): the lightness inversion for user colours, frame and background colours of text,
@@ -333,7 +333,7 @@ void NotationPainting::paintPng(Painter* painter, const Options& opt)
 void NotationPainting::setInversionHooks(Options& opt)
 {
     const Color invertedDefault = engravingConfiguration()->displayedDefaultColor(true);
-    const Color invertedPage = Color::fromQColor(configuration()->foregroundColor());
+    const Color invertedPage = notationViewConfiguration()->foregroundColor();
     m_inversion.setAnchors(invertedDefault, invertedPage);
 
     fontdaw::LightnessInversion* inversion = &m_inversion;
@@ -347,12 +347,12 @@ void NotationPainting::setInversionHooks(Options& opt)
 
 // FontDaw (FD-233): each page as a sheet in the theme's page colour (or the page wallpaper), grown
 // to cover content beyond the printed page, inset so the canvas shows between sheets
-void NotationPainting::paintDraftSheets(Painter* painter, const RectF& frameRect) const
+void NotationPainting::paintDraftSheets(Painter* painter, const RectF& frameRect, const muse::draw::Pixmap& pageWallpaper) const
 {
     const double scale = std::abs(painter->worldTransform().m11());
     const double inset = scale > 0.0 ? fontdaw::DRAFT_SHEET_INSET_PX / scale : 0.0;
-    const bool useColor = configuration()->foregroundUseColor() || configuration()->foregroundWallpaper().isNull();
-    const Color surface = configuration()->foregroundColor();
+    const bool useColor = notationViewConfiguration()->foregroundUseColor() || pageWallpaper.isNull();
+    const Color surface = notationViewConfiguration()->foregroundColor();
 
     const std::vector<RectF>& sheets = draftSheets();
     const std::vector<Page*>& pages = score()->pages();
@@ -365,7 +365,7 @@ void NotationPainting::paintDraftSheets(Painter* painter, const RectF& frameRect
         if (useColor) {
             painter->fillRect(sheet, surface);
         } else {
-            painter->drawTiledPixmap(sheet, configuration()->foregroundWallpaper());
+            painter->drawTiledPixmap(sheet, pageWallpaper);
         }
     }
 }

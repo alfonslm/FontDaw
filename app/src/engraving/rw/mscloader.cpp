@@ -30,6 +30,7 @@
 
 #include "../types/types.h"
 
+#include "../dom/fontdawaudiotemplate.h"
 #include "../dom/masterscore.h"
 #include "../dom/excerpt.h"
 #include "../dom/imageStore.h"
@@ -209,6 +210,12 @@ Ret MscLoader::loadMscz(MasterScore* masterScore, const MscReader& mscReader, rw
     // Compatibility conversions
     // NOTE: must be done after all score and parts have been read
     compat::CompatUtils::doCompatibilityConversions(masterScore);
+
+    // FontDaw S2: a built-in score order saved without the Audio family gets it first, as the
+    // library orders have it (fontdawaudiotemplate.h)
+    for (Score* s : masterScore->scoreList()) {
+        addAudioFamilyToScoreOrder(s);
+    }
 
     // Read automation
     {

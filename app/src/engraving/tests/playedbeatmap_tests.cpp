@@ -307,9 +307,10 @@ TEST_F(Engraving_PlayedBeatMapTests, TWO_PAUSES_IN_ONE_BAR)
 TEST_F(Engraving_PlayedBeatMapTests, PLAYBACK_SPEED_HALF)
 {
     // The breath case at 50 % speed: the played ticks are those of the 100 % case (the gap is worked out on
-    // the nominal tempo), tempi are halved (1 bps), the pause lasts 0.5 / 0.5 = 1 s as played.
-    // Times: 1920 ticks at 1 bps = 4 s, then 480 ticks = 1 s of hidden beats: 5 s = (2 + 0.5) / 0.5.
-    // The hidden beats are at the same tempo as the rest, so there is one tempo point.
+    // the nominal tempo), tempi are halved (1 bps), and the pause keeps its 0.5 s: the speed does not scale
+    // pauses (upstream's TempoTimeline since 4d2f257836).
+    // Times: 1920 ticks at 1 bps = 4 s, then 480 ticks in 0.5 s of hidden beats (2 bps): 4.5 s = 2 / 0.5 + 0.5.
+    // So the hidden beats need their own tempo point and one back to 1 bps after them.
     TempoTimeline tl;
     tl.rebuild(TempoValues { { 0, 2.0 } }, PausesMap { { 1920, 0.5 } });
     tl.setTempoMultiplier(0.5);
@@ -320,11 +321,15 @@ TEST_F(Engraving_PlayedBeatMapTests, PLAYBACK_SPEED_HALF)
     ASSERT_EQ(map.hiddenBeats().size(), 1u);
     EXPECT_EQ(map.hiddenBeats()[0].tick, 1920);
     EXPECT_EQ(map.hiddenBeats()[0].ticks, 480);
-    EXPECT_NEAR(map.hiddenBeats()[0].secs, 1.0, SECS_ERROR);
+    EXPECT_NEAR(map.hiddenBeats()[0].secs, 0.5, SECS_ERROR);
 
-    ASSERT_EQ(map.tempo().size(), 1u);
+    ASSERT_EQ(map.tempo().size(), 3u);
     EXPECT_NEAR(map.tempo()[0].bps, 1.0, SECS_ERROR);
-    EXPECT_NEAR(map.secsAt(2400), 5.0, SECS_ERROR);
+    EXPECT_EQ(map.tempo()[1].tick, 1920);
+    EXPECT_NEAR(map.tempo()[1].bps, 2.0, SECS_ERROR);
+    EXPECT_EQ(map.tempo()[2].tick, 2400);
+    EXPECT_NEAR(map.tempo()[2].bps, 1.0, SECS_ERROR);
+    EXPECT_NEAR(map.secsAt(2400), 4.5, SECS_ERROR);
 
     ASSERT_EQ(map.bars().size(), 2u);
     EXPECT_EQ(map.bars()[0].ticks, 2400);

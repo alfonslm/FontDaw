@@ -22,6 +22,8 @@
 
 #include "masklayout.h"
 
+#include <algorithm>
+
 #include "dom/barline.h"
 #include "dom/chord.h"
 #include "dom/jump.h"
@@ -42,16 +44,17 @@
 using namespace mu::engraving;
 using namespace mu::engraving::rendering::score;
 
+// TODO(FontDaw update window 4.2, docs/fontdaw/design/fsharp-rewrite/11-update-window.md): an overload for a Window run (the range's bars and the slur and tie segments laid out in
+// it). collectAllSystemText gathers every text of the system for each call: for a range, the texts whose shape
+// reaches the window's bars, found through LineViewIndex. The page-wide form stays for full layouts and page view.
 void MaskLayout::computeMasks(LayoutContext& ctx, Page* page)
 {
     TRACEFUNC;
 
     bool maskBarlines = ctx.conf().styleB(Sid::maskBarlinesForText);
-    bool maskSlurs = ctx.conf().styleB(Sid::maskSlurs);
-    bool maskTies = ctx.conf().styleB(Sid::maskTies);
 
     for (const System* system : page->systems()) {
-        std::vector<TextBase*> allSystemText = collectAllSystemText(system);
+        const SystemTexts systemTexts = maskBarlines ? makeSystemTexts(collectAllSystemText(system)) : SystemTexts();
 
         for (MeasureBase* mb : system->measures()) {
             if (!mb->isMeasure()) {
@@ -62,7 +65,7 @@ void MaskLayout::computeMasks(LayoutContext& ctx, Page* page)
             if (maskBarlines) {
                 for (const Segment& seg : measure->segments()) {
                     if (seg.isType(SegmentType::BarLineTypes)) {
-                        computeBarlineMasks(&seg, system, allSystemText, ctx);
+                        computeBarlineMasks(&seg, system, systemTexts, ctx);
                     }
                 }
             }
@@ -89,18 +92,37 @@ void MaskLayout::computeMasks(LayoutContext& ctx, Page* page)
 
             spannerSeg->mutldata()->setMask(Shape());
 
-            AutoOnOff slurTieMaskOverride = spannerSeg->getProperty(Pid::MASK_SLURTIE).value<AutoOnOff>();
-            if (slurTieMaskOverride == AutoOnOff::ON
-                || (slurTieMaskOverride == AutoOnOff::AUTO
-                    && ((maskSlurs && spannerSeg->isSlurSegment())
-                        || (maskTies && spannerSeg->isTieSegment())))) {
-                computeSlurTieMasks(toSlurTieSegment(spannerSeg));
+            SlurTieSegment* slurTieSeg = toSlurTieSegment(spannerSeg);
+            const bool maskOverSignatures = slurTieSeg->masksOverSignatures();
+            const bool maskOverMeasureNumbers = slurTieSeg->masksOverMeasureNumbers();
+            if (maskOverSignatures || maskOverMeasureNumbers) {
+                computeSlurTieMasks(slurTieSeg, maskOverSignatures, maskOverMeasureNumbers);
             }
         }
     }
 }
 
-void MaskLayout::computeBarlineMasks(const Segment* barlineSement, const System* system, const std::vector<TextBase*>& allSystemText,
+MaskLayout::SystemTexts MaskLayout::makeSystemTexts(const std::vector<TextBase*>& allSystemText)
+{
+    TRACEFUNC;
+
+    SystemTexts texts;
+    texts.byLeft.reserve(allSystemText.size());
+    for (size_t i = 0; i < allSystemText.size(); ++i) {
+        TextBase* text = allSystemText[i];
+        const PointF pos = text->pagePos();
+        const RectF box = text->ldata()->bbox().translated(pos);
+        texts.byLeft.push_back({ text, pos, box, i });
+        texts.maxWidth = std::max(texts.maxWidth, box.width());
+        texts.maxFontScale = std::max(texts.maxFontScale, text->size() / 10.0);
+    }
+    std::sort(texts.byLeft.begin(), texts.byLeft.end(), [](const SystemText& a, const SystemText& b) {
+        return a.box.left() < b.box.left() || (a.box.left() == b.box.left() && a.order < b.order);
+    });
+    return texts;
+}
+
+void MaskLayout::computeBarlineMasks(const Segment* barlineSement, const System* system, const SystemTexts& systemTexts,
                                      LayoutContext& ctx)
 {
     if (barlineSement->measure()->isLastInSystem() && barlineSement == barlineSement->measure()->lastEnabled()) {
@@ -120,11 +142,11 @@ void MaskLayout::computeBarlineMasks(const Segment* barlineSement, const System*
         if (!barline || !barline->spanStaff()) {
             continue;
         }
-        maskBarlineForText(barline, allSystemText);
+        maskBarlineForText(barline, systemTexts);
     }
 }
 
-void MaskLayout::maskBarlineForText(BarLine* barline, const std::vector<TextBase*>& allSystemText)
+void MaskLayout::maskBarlineForText(BarLine* barline, const SystemTexts& systemTexts)
 {
     TRACEFUNC;
 
@@ -134,15 +156,33 @@ void MaskLayout::maskBarlineForText(BarLine* barline, const std::vector<TextBase
     Shape mask;
     const double spatium = barline->spatium();
 
-    for (TextBase* text : allSystemText) {
+    // FontDaw (FD-280 midi-entry-slow): only the texts whose padded box can meet the barline's box in x are tested
+    // below (the padding is at most 0.2 * spatium * maxFontScale), in their original order; the test itself is unchanged,
+    // so the masks are the same as before.
+    const RectF barlineBox = barlineShape.bbox();
+    const double maxPadding = 0.2 * spatium * systemTexts.maxFontScale;
+    const double fromLeft = barlineBox.left() - maxPadding - systemTexts.maxWidth;
+    const double toLeft = barlineBox.right() + maxPadding;
+    auto first = std::lower_bound(systemTexts.byLeft.begin(), systemTexts.byLeft.end(), fromLeft,
+                                  [](const SystemText& t, double x) { return t.box.left() < x; });
+    std::vector<const SystemText*> candidates;
+    for (auto it = first; it != systemTexts.byLeft.end() && it->box.left() <= toLeft; ++it) {
+        if (it->box.right() + maxPadding >= barlineBox.left()) {
+            candidates.push_back(&*it);
+        }
+    }
+    std::sort(candidates.begin(), candidates.end(), [](const SystemText* a, const SystemText* b) { return a->order < b->order; });
+
+    for (const SystemText* candidate : candidates) {
+        TextBase* text = candidate->text;
         const double fontSizeScaleFactor = text->size() / 10.0;
         const double collisionPadding = 0.2 * spatium * fontSizeScaleFactor;
         const bool hasFrame = text->frameType() != FrameType::NO_FRAME;
         const bool useHighResShape = !text->isDynamic() && !text->hasFrame();
         const double maskPadding = hasFrame ? 0.0 : std::clamp(0.5 * spatium * fontSizeScaleFactor, 0.1 * spatium, spatium);
 
-        PointF textPos = text->pagePos();
-        if (!barlineShape.intersects(text->ldata()->bbox().translated(textPos).padded(collisionPadding))) {
+        const PointF textPos = candidate->pos;
+        if (!barlineShape.intersects(candidate->box.padded(collisionPadding))) {
             continue;
         }
 
@@ -368,13 +408,11 @@ void MaskLayout::maskTABStringLinesForFrets(StaffLines* staffLines, const Layout
     staffLines->mutldata()->setMask(mask);
 }
 
-void MaskLayout::computeSlurTieMasks(SlurTieSegment* slurTieSegment)
+void MaskLayout::computeSlurTieMasks(SlurTieSegment* slurTieSegment, bool maskOverSignatures, bool maskOverMeasureNumbers)
 {
     TRACEFUNC;
 
     Spanner* spanner = slurTieSegment->spanner();
-    const Segment* startSeg = spanner->startSegment();
-    const Segment* endSeg = spanner->endSegment();
     const EngravingItem* startElement = spanner->startElement();
     const EngravingItem* endElement = spanner->endElement();
     staff_idx_t startStaffIdx = startElement ? startElement->vStaffIdx() : 0;
@@ -384,27 +422,25 @@ void MaskLayout::computeSlurTieMasks(SlurTieSegment* slurTieSegment)
     }
 
     std::vector<const EngravingItem*> itemsToMaskOver;
-    for (const Segment* seg = startSeg; seg && seg != endSeg; seg = seg->next1()) {
-        if (!seg->enabled()
-            || !seg->isType(SegmentType::KeySigTypes | SegmentType::TimeSigTypes | SegmentType::ClefTypes)
-            || seg->system() != slurTieSegment->system()) {
-            continue;
-        }
-        for (staff_idx_t staffIdx = startStaffIdx; staffIdx <= endStaffIdx; ++staffIdx) {
-            if (EngravingItem* item = seg->element(staffIdx * VOICES)) { // Key/Time/Clef-type segments never have elements in any voice other than 0
-                itemsToMaskOver.push_back(item);
-            }
-        }
+    if (maskOverSignatures) {
+        collectSignaturesUnderSlurTie(slurTieSegment, startStaffIdx, endStaffIdx, itemsToMaskOver);
+    }
+    if (maskOverMeasureNumbers) {
+        collectMeasureNumbersUnderSlurTie(slurTieSegment, startStaffIdx, endStaffIdx, itemsToMaskOver);
     }
 
     PointF slurTiePos = slurTieSegment->pagePos();
     Shape slurTieShape = slurTieSegment->shape().translated(slurTiePos);
 
-    Shape mask;
     const double spatium = slurTieSegment->spatium();
     const double maskPadding = spatium * StyleDef::styleValues[size_t(Sid::keysigLeftMargin)].defaultValue.toDouble() / 2;
     const double horizontalCollisionPadding = maskPadding;
     const double verticalCollisionPadding = spatium * 0.1;
+
+    /* Items at the same tick (e.g. a clef, key and time signature change, and the measure number of the bar they start)
+     * are grouped and break the slur/tie only once. Each group gets its own cut, so that a slur/tie spanning several
+     * of them is only broken around each one, not across the whole span between them. */
+    std::map<Fraction, Shape> groups;
 
     for (const EngravingItem* item : itemsToMaskOver) {
         PointF itemPos = item->pagePos();
@@ -420,25 +456,99 @@ void MaskLayout::computeSlurTieMasks(SlurTieSegment* slurTieSegment)
             continue;
         }
 
-        mask.add(filteredItemShape.translate(-slurTiePos));
+        // Framed text is masked up to its frame, as barlines are
+        const bool isFramedText = item->isTextBase() && toTextBase(item)->hasFrame();
+        filteredItemShape.pad(isFramedText ? 0.0 : maskPadding);
+        filteredItemShape.translate(-slurTiePos);
+
+        groups[item->tick()].add(filteredItemShape);
     }
 
-    if (mask.empty()) {
-        slurTieSegment->mutldata()->setMask(mask);
+    std::vector<RectF> cuts;
+    cuts.reserve(groups.size());
+    for (const auto& [tick, groupShape] : groups) {
+        cuts.push_back(groupShape.bbox());
+    }
+
+    if (cuts.empty()) {
+        slurTieSegment->mutldata()->setMask(Shape());
         return;
     }
 
     slurTieShape.translate(-slurTiePos);
 
-    // Use the mask's bbox to break the slur/tie only once, regardless of the mask elements in between:
-    RectF maskBbox = mask.bbox();
+    /* Avoid the slur/tie line being partially masked (i.e. it should always be either fully "cut",
+     * or not masked at all, so we extend each cut vertically to encompass the slur/tie's full height): */
+    const double maskTop = slurTieShape.top() - maskPadding;
+    const double maskHeight = slurTieShape.bottom() + maskPadding - maskTop;
 
-    // Avoid the slur/tie line being partially masked (i.e. it should always be either fully "cut",
-    // or not masked at all, so we extend the mask vertically to encompass the slur/tie's full height):
-    maskBbox.adjust(0.0, slurTieShape.top() - mask.top(), 0.0, slurTieShape.bottom() - mask.bottom());
-    maskBbox.pad(maskPadding);
+    // Cuts that overlap, or are too close to leave a visible piece of slur/tie between them, are merged into one
+    const double minFragmentLength = 0.5 * spatium;
+    std::sort(cuts.begin(), cuts.end(), [](const RectF& a, const RectF& b) { return a.left() < b.left(); });
 
-    slurTieSegment->mutldata()->setMask(maskBbox);
+    Shape mask;
+    double cutLeft = cuts.front().left();
+    double cutRight = cuts.front().right();
+    for (size_t i = 1; i < cuts.size(); ++i) {
+        if (cuts[i].left() - cutRight < minFragmentLength) {
+            cutRight = std::max(cutRight, cuts[i].right());
+            continue;
+        }
+        mask.add(RectF(cutLeft, maskTop, cutRight - cutLeft, maskHeight));
+        cutLeft = cuts[i].left();
+        cutRight = cuts[i].right();
+    }
+    mask.add(RectF(cutLeft, maskTop, cutRight - cutLeft, maskHeight));
+
+    slurTieSegment->mutldata()->setMask(mask);
+}
+
+void MaskLayout::collectSignaturesUnderSlurTie(const SlurTieSegment* slurTieSegment, staff_idx_t startStaffIdx, staff_idx_t endStaffIdx,
+                                               std::vector<const EngravingItem*>& items)
+{
+    const Spanner* spanner = slurTieSegment->spanner();
+    const Segment* startSeg = spanner->startSegment();
+    const Segment* endSeg = spanner->endSegment();
+
+    for (const Segment* seg = startSeg; seg && seg != endSeg; seg = seg->next1()) {
+        if (!seg->enabled()
+            || !seg->isType(SegmentType::KeySigTypes | SegmentType::TimeSigTypes | SegmentType::ClefTypes)
+            || seg->system() != slurTieSegment->system()) {
+            continue;
+        }
+        for (staff_idx_t staffIdx = startStaffIdx; staffIdx <= endStaffIdx; ++staffIdx) {
+            // Key/Time/Clef-type segments never have elements in any voice other than 0
+            if (EngravingItem* item = seg->element(staff2track(staffIdx))) {
+                items.push_back(item);
+            }
+        }
+    }
+}
+
+void MaskLayout::collectMeasureNumbersUnderSlurTie(const SlurTieSegment* slurTieSegment, staff_idx_t startStaffIdx,
+                                                   staff_idx_t endStaffIdx, std::vector<const EngravingItem*>& items)
+{
+    const Spanner* spanner = slurTieSegment->spanner();
+
+    for (const MeasureBase* mb : slurTieSegment->system()->measures()) {
+        if (!mb->isMeasure()) {
+            continue;
+        }
+        const Measure* measure = toMeasure(mb);
+        for (staff_idx_t staffIdx = 0; staffIdx < spanner->score()->nstaves(); ++staffIdx) {
+            const MeasureNumber* measureNumber = measure->measureNumber(staffIdx);
+            // A system number is drawn over the first visible staff, which may not be its own
+            const bool isOwnStaff = staffIdx >= startStaffIdx && staffIdx <= endStaffIdx;
+            if (!measureNumber || !(isOwnStaff || measureNumber->systemFlag())
+                || !measureNumber->visible() || !measure->showMeasureNumberOnStaff(staffIdx)) {
+                continue;
+            }
+            const staff_idx_t numberStaffIdx = measureNumber->effectiveStaffIdx();
+            if (numberStaffIdx >= startStaffIdx && numberStaffIdx <= endStaffIdx) {
+                items.push_back(measureNumber);
+            }
+        }
+    }
 }
 
 Shape MaskLayout::createFilteredItemShape(const Shape& overlyingItemShape, const Shape& maskedItemShape, const double collisionPadding)

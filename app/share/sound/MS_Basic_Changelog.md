@@ -4,6 +4,18 @@
 
 ---
 
+## FontDaw Hotfix №2 (4 December 2026): this file is unchanged
+
+FontDaw Hotfix №2 is the hotfix that makes the bundled sounds work with FontDaw's tuned drums. This
+file stays at 0.2-fontdaw.1 (Hotfix №1); Hotfix №2 adds, next to it:
+
+* **FontDaw Tuned Drums** (`FontDaw Tuned Drums.sf3`, version 0.1), a separate small SoundFont of
+  chromatic drum presets made from this file's kick, tom and timpani samples, with a copy of its
+  Timpani preset. Its own licence file, `FontDaw Tuned Drums_License.md`, carries this file's
+  licence and credits.
+* The measured attack timing of the kick, tom and timpani samples, in FontDaw's
+  `docs/fontdaw/design/tuned-drums/sample-tunings.json`.
+
 ## 0.2-fontdaw.1 (FontDaw Hotfix №1)
 
 MuseScore's MS Basic 0.2, unchanged except for a patch by FontDaw (30 November 2026):

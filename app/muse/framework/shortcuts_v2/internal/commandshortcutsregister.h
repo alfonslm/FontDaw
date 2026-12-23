@@ -21,6 +21,7 @@
  */
 #pragma once
 
+#include <map>
 #include <unordered_map>
 
 #include "../icommandshortcutsregister.h"
@@ -53,9 +54,12 @@ public:
 
     Ret setAdditionalShortcuts(const std::string& context, const ShortcutList& shortcuts) override;
 
+    void setCommandScope(const rcommand::Command& command, const std::string& scope) override;
+
     ShortcutList shortcutsForSequence(const std::string& sequence) const override;
     const Shortcut& shortcut(const rcommand::Command& command) const override;
     const Shortcut& defaultShortcut(const rcommand::Command& command) const override;
+    const Shortcut& defaultShortcut(const rcommand::Command& command, const std::string& scope) const override; // FontDaw (FD-256)
 
     Ret importFromFile(const io::path_t& filePath) override;
     Ret exportToFile(const io::path_t& filePath) const override;
@@ -69,6 +73,10 @@ public:
     bool isPresetEdited(const std::string& presetName) const override;
     bool canDeletePreset(const std::string& presetName) const override;
     void deletePreset(const std::string& presetName) override;
+
+    std::vector<PresetInfo> presetInfos() const override; // FontDaw (A2)
+    RetVal<std::string> savePresetAs(const std::string& title) override; // FontDaw (A2)
+    async::Notification presetsChanged() const override; // FontDaw (A2)
 
     // for testflow tests
     void reload(bool onlyDef = false) override;
@@ -99,6 +107,8 @@ private:
     ShortcutList m_shortcuts;
     ShortcutList m_defaultShortcuts;
     std::unordered_map<std::string, ShortcutList> m_additionalShortcutsMap;
+    std::map<rcommand::Command, std::string> m_commandScopes;
     async::Notification m_shortcutsChanged;
+    async::Notification m_presetsChanged; // FontDaw (A2)
 };
 }

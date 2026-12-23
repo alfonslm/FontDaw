@@ -39,6 +39,8 @@ class InstrumentListModel : public QAbstractListModel, public muse::async::Async
 
     Q_PROPERTY(QStringList genres READ genres NOTIFY genresChanged)
     Q_PROPERTY(QStringList groups READ groups NOTIFY groupsChanged)
+    //! The row of the "Audio" family (FontDaw S2), shown with a symbol and a line under it; -1 if not listed
+    Q_PROPERTY(int audioGroupIndex READ audioGroupIndex NOTIFY groupsChanged)
 
     Q_PROPERTY(int currentGenreIndex READ currentGenreIndex WRITE setCurrentGenreIndex NOTIFY currentGenreIndexChanged)
     Q_PROPERTY(int currentGroupIndex READ currentGroupIndex WRITE setCurrentGroupIndex NOTIFY currentGroupIndexChanged)
@@ -48,9 +50,9 @@ class InstrumentListModel : public QAbstractListModel, public muse::async::Async
 
     QML_ELEMENT
 
+public:
     muse::GlobalInject<notation::IInstrumentsRepository> repository;
 
-public:
     InstrumentListModel(QObject* parent = nullptr);
 
     QVariant data(const QModelIndex& index, int role) const override;
@@ -60,6 +62,7 @@ public:
 
     QStringList genres() const;
     QStringList groups() const;
+    int audioGroupIndex() const;
 
     int currentGenreIndex() const;
     int currentGroupIndex() const;
@@ -95,7 +98,8 @@ private:
         RoleDescription,
         RoleIsSelected,
         RoleTraits,
-        RoleCurrentTraitIndex
+        RoleCurrentTraitIndex,
+        RoleIsAudio
     };
 
     struct CombinedInstrument
@@ -143,5 +147,7 @@ private:
     notation::InstrumentGroupList m_groups;
 
     bool m_instrumentsLoadingAllowed = false;
+    bool m_hidesTablatureVersions = false;
+    bool m_leaveOutAudio = false; // FontDaw S2: replacing or changing one instrument
 };
 }

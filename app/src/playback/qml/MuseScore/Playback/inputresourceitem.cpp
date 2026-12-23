@@ -34,6 +34,7 @@
 #include "audio/common/audioutils.h"
 
 #include "msbasicpresetscategories.h"
+#include "fontdawtuneddrumscategories.h"
 
 using namespace mu;
 using namespace mu::playback;
@@ -47,6 +48,7 @@ static const QString MUSE_MENU_ITEM_ID("MuseSounds");
 static const QString GET_MORE_SOUNDS_ID("getMoreSounds");
 
 static const muse::String MS_BASIC_SOUNDFONT_NAME(u"MS Basic");
+static const muse::String FONTDAW_TUNED_DRUMS_SOUNDFONT_NAME(u"FontDaw Tuned Drums"); // FontDaw (FD-203)
 
 static std::unordered_map<AudioResourceType, QString> AUDIO_RESOURCE_TYPE_TO_STR {
     { AudioResourceType::FluidSoundfont, SOUNDFONTS_MENU_ITEM_ID },
@@ -387,7 +389,13 @@ QVariantMap InputResourceItem::buildSoundFontsMenuItem(const ResourceByVendorMap
         bool isCurrentSoundFont = currentSoundFontName == soundFont || currentSoundFontId == soundFont;
 
         if (soundFont == MS_BASIC_SOUNDFONT_NAME) {
-            soundFontItems << buildMsBasicMenuItem(resourcesBySoundFont[soundFont], isCurrentSoundFont, currentPreset);
+            soundFontItems << buildMsBasicMenuItem(resourcesBySoundFont[soundFont], isCurrentSoundFont, currentPreset,
+                                                   MS_BASIC_PRESET_CATEGORIES, MS_BASIC_SOUNDFONT_NAME,
+                                                   /*showChooseAutomatically*/ true);
+        } else if (soundFont == FONTDAW_TUNED_DRUMS_SOUNDFONT_NAME) { // FontDaw: grouped by kind (FD-203)
+            soundFontItems << buildMsBasicMenuItem(resourcesBySoundFont[soundFont], isCurrentSoundFont, currentPreset,
+                                                   FONTDAW_TUNED_DRUMS_CATEGORIES, FONTDAW_TUNED_DRUMS_SOUNDFONT_NAME,
+                                                   /*showChooseAutomatically*/ false);
         } else {
             soundFontItems << buildSoundFontMenuItem(soundFont, resourcesBySoundFont[soundFont], isCurrentSoundFont, currentPreset);
         }
@@ -402,7 +410,9 @@ QVariantMap InputResourceItem::buildSoundFontsMenuItem(const ResourceByVendorMap
 }
 
 QVariantMap InputResourceItem::buildMsBasicMenuItem(const AudioResourceMetaList& availableResources, bool isCurrentSoundFont,
-                                                    const std::optional<midi::Program>& currentPreset) const
+                                                    const std::optional<midi::Program>& currentPreset,
+                                                    const std::vector<MsBasicItem>& categories,
+                                                    const muse::String& soundFontName, bool showChooseAutomatically) const
 {
     std::map<midi::Program, AudioResourceMeta> resourcesByProgram;
     AudioResourceMeta chooseAutomaticMeta;
@@ -425,7 +435,7 @@ QVariantMap InputResourceItem::buildMsBasicMenuItem(const AudioResourceMetaList&
         if (item.subItems.empty()) {
             auto it = resourcesByProgram.find(item.preset);
             if (it == resourcesByProgram.cend()) {
-                LOGW() << "Preset specified in MS_BASIC_PRESET_CATEGORIES not found in SoundFont: bank " << item.preset.bank
+                LOGW() << "Preset specified in the category list not found in SoundFont: bank " << item.preset.bank
                        << ", program " << item.preset.program;
 
                 ok = false;
@@ -473,6 +483,12 @@ QVariantMap InputResourceItem::buildMsBasicMenuItem(const AudioResourceMetaList&
             }
         }
 
+        // FontDaw: a category none of whose presets are in the SoundFont is left out (FD-203).
+        if (subItems.empty()) {
+            ok = false;
+            return QVariantMap();
+        }
+
         return buildMenuItem(menuId,
                              item.title,
                              isCurrent,
@@ -480,28 +496,33 @@ QVariantMap InputResourceItem::buildMsBasicMenuItem(const AudioResourceMetaList&
                              /*includeInFilteredLists*/ false);
     };
 
-    QString menuId = MS_BASIC_SOUNDFONT_NAME.toQString() + "\\menu";
+    QString menuId = soundFontName.toQString() + "\\menu";
 
     QVariantList categoryItems;
 
-    for (const MsBasicItem& category : MS_BASIC_PRESET_CATEGORIES) {
+    for (const MsBasicItem& category : categories) {
         bool ok = false;
         bool isCurrent = false;
 
-        categoryItems << buildMsBasicItem(category, menuId, ok, isCurrent);
+        QVariantMap categoryItem = buildMsBasicItem(category, menuId, ok, isCurrent);
+        if (ok) {
+            categoryItems << categoryItem;
+        }
     }
 
     // Prepend the "Choose automatically" item
-    categoryItems.prepend(buildSeparator());
-    categoryItems.prepend(buildMenuItem(makeMenuResourceItemId(muse::audio::resourceTypeFromString(chooseAutomaticMeta.type),
-                                                               QString::fromStdString(chooseAutomaticMeta.id)),
-                                        muse::qtrc("playback", "Choose automatically"),
-                                        isCurrentSoundFont && !currentPreset.has_value(),
-                                        /*subItems*/ QVariantList(),
-                                        /*includeInFilteredLists*/ false));
+    if (showChooseAutomatically) {
+        categoryItems.prepend(buildSeparator());
+        categoryItems.prepend(buildMenuItem(makeMenuResourceItemId(muse::audio::resourceTypeFromString(chooseAutomaticMeta.type),
+                                                                   QString::fromStdString(chooseAutomaticMeta.id)),
+                                            muse::qtrc("playback", "Choose automatically"),
+                                            isCurrentSoundFont && !currentPreset.has_value(),
+                                            /*subItems*/ QVariantList(),
+                                            /*includeInFilteredLists*/ false));
+    }
 
     return buildMenuItem(menuId,
-                         MS_BASIC_SOUNDFONT_NAME,
+                         soundFontName,
                          isCurrentSoundFont,
                          categoryItems,
                          /*includeInFilteredLists*/ false,

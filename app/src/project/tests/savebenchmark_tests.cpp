@@ -184,7 +184,7 @@ TEST_F(Project_SaveBenchmark, LargeProject)
         }
 
         // The "Parts" dialog's "new part": an empty custom part, then all instruments put into it
-        mu::notation::IExcerptNotationPtr all = master->createEmptyExcerpt("All instruments");
+        mu::notation::IExcerptNotationPtr all = master->createEmptyExcerpt(u"All instruments");
         std::vector<mu::engraving::Part*> allParts;
         for (mu::engraving::Part* part : master->masterScore()->parts()) {
             allParts.push_back(part);

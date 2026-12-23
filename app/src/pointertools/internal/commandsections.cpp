@@ -48,21 +48,27 @@ constexpr ExactEntry EXACT_TABLE[] = {
     { "notation/toggle-articulation/marcato", Section::Articulations },
     { "notation/toggle-articulation/sforzato", Section::Articulations },
     { "notation/toggle-laissez-vibrer", Section::Articulations },
-    { "notation/add-up-bow", Section::Articulations },
-    { "notation/add-down-bow", Section::Articulations },
-    { "notation/add-scoop", Section::Articulations },
-    { "notation/add-dip", Section::Articulations },
-    { "notation/add-dive", Section::Articulations },
-    { "notation/add-pre-dive", Section::Articulations },
-    { "notation/add-pre-bend", Section::Articulations },
-    { "notation/add-slight-bend", Section::Articulations },
-    { "notation/add-standard-bend", Section::Articulations },
-    { "notation/add-grace-note-bend", Section::Articulations },
+    { "notation/toggle-bow/up", Section::Articulations },
+    { "notation/toggle-bow/down", Section::Articulations },
+    { "notation/add-guitar-bend/scoop", Section::Articulations },
+    { "notation/add-guitar-bend/dip", Section::Articulations },
+    { "notation/add-guitar-bend/dive", Section::Articulations },
+    { "notation/add-guitar-bend/pre-dive", Section::Articulations },
+    { "notation/add-guitar-bend/pre-bend", Section::Articulations },
+    { "notation/add-guitar-bend/slight-bend", Section::Articulations },
+    { "notation/add-guitar-bend/bend", Section::Articulations },
+    { "notation/add-guitar-bend/grace-note-bend", Section::Articulations },
     { "notation/add-hammer-on-pull-off", Section::Articulations },
 
     // Notes
     { "notation/add-parentheses", Section::Notes },
     { "notation/add-note", Section::Notes },
+    { "notation/change-pitch/up", Section::Notes },
+    { "notation/change-pitch/down", Section::Notes },
+    { "notation/change-pitch/up-octave", Section::Notes },
+    { "notation/change-pitch/down-octave", Section::Notes },
+    { "notation/respell-pitches/sharps", Section::Notes },
+    { "notation/respell-pitches/flats", Section::Notes },
     { "notation/regroup-rhythms", Section::Notes },
     { "notation/realtime-advance", Section::Notes },
     { "notation/slash-fill", Section::Notes },
@@ -74,8 +80,10 @@ constexpr ExactEntry EXACT_TABLE[] = {
 
     // Edit
     { "notation/repeat-selection", Section::Edit },
-    { "notation/staff-explode", Section::Edit },
-    { "notation/staff-implode", Section::Edit },
+    { "notation/staff-implode-explode/explode", Section::Edit },
+    { "notation/staff-implode-explode/implode", Section::Edit },
+    { "notation/swap-chord-rest/left", Section::Edit },
+    { "notation/swap-chord-rest/right", Section::Edit },
     { "notation/toggle-insert-mode", Section::Edit },
     { "palette/apply-current-element", Section::Edit },
 
@@ -88,6 +96,13 @@ constexpr ExactEntry EXACT_TABLE[] = {
     { "palette/toggle-master-palette", Section::View },
     { "palette/toggle-single-click-to-open", Section::View },
     { "palette/toggle-single-palette", Section::View },
+
+    // Selection ("goto-" rule, before the rename)
+    { "notation/change-pitch/string-above", Section::Selection },
+    { "notation/change-pitch/string-below", Section::Selection },
+
+    // Layout ("selection" would match the "select" rule)
+    { "notation/toggle-autoplace/selection", Section::Layout },
 
     // View
     { "notation/toggle-concert-pitch", Section::View },

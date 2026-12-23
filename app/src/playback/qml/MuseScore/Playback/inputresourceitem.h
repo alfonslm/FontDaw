@@ -24,6 +24,7 @@
 
 #include <map>
 #include <optional>
+#include <vector>
 
 #include <QObject>
 #include <QString>
@@ -40,6 +41,8 @@
 #include "abstractaudioresourceitem.h"
 
 namespace mu::playback {
+struct MsBasicItem;
+
 class InputResourceItem : public AbstractAudioResourceItem
 {
     Q_OBJECT
@@ -77,7 +80,9 @@ private:
     QVariantMap buildVstMenuItem(const ResourceByVendorMap& resourcesByVendor) const;
     QVariantMap buildSoundFontsMenuItem(const ResourceByVendorMap& resourcesByVendor) const;
     QVariantMap buildMsBasicMenuItem(const muse::audio::AudioResourceMetaList& availableResources, bool isCurrentSoundFont,
-                                     const std::optional<muse::midi::Program>& currentPreset) const;
+                                     const std::optional<muse::midi::Program>& currentPreset,
+                                     const std::vector<MsBasicItem>& categories, const muse::String& soundFontName,
+                                     bool showChooseAutomatically) const;
     QVariantMap buildSoundFontMenuItem(const muse::String& soundFont, const muse::audio::AudioResourceMetaList& availableResources,
                                        bool isCurrentSoundFont, const std::optional<muse::midi::Program>& currentPreset) const;
 

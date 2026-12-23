@@ -60,6 +60,11 @@ public:
     MOCK_METHOD(bool, isNoteInputActionAllowed, (), (const, override));
     MOCK_METHOD(bool, isNoteOrRestSelected, (), (const, override));
     MOCK_METHOD(bool, isHairpinSelected, (), (const, override));
+    MOCK_METHOD(bool, isSystemSelected, (), (const, override));
+    MOCK_METHOD(bool, isMeasureSelected, (), (const, override));
+    MOCK_METHOD(bool, hasMeasureBasesInSelection, (), (const, override));
+    MOCK_METHOD(bool, isVBoxBaseSelected, (), (const, override));
+    MOCK_METHOD(bool, isMakeIntoSystemAvailable, (), (const, override));
     MOCK_METHOD(bool, isMoveSelectionAvailable, (MoveSelectionType type), (const, override));
     MOCK_METHOD(bool, isToggleLayoutBreakAvailable, (), (const, override));
     MOCK_METHOD(ScoreConfig, scoreConfig, (), (const, override));

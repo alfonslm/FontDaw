@@ -95,6 +95,12 @@ MeasureBase* Page::lastMeasureBase() const
 //   items
 //---------------------------------------------------------
 
+// TODO(FontDaw update window 4.1, docs/fontdaw/design/fsharp-rewrite/11-update-window.md): in line view the page is the whole score, so this tree is rebuilt for
+// every item of the score after each layout, at the next paint or hit test (during a drag: every move). For a score in
+// line view with the index switched on, both items() overloads ask the score's LineViewIndex
+// (rendering/score/window/lineviewindex.h), and invalidateBspTree() (page.h) means LineViewIndex::dropAll(): the
+// index is emptied and rebuilds lazily per bar. So every existing caller of invalidateBspTree stays correct unchanged
+// (Score::rebuildBspTree, the lock indicators' setSelected, NotationInteraction). Page view keeps the tree.
 std::vector<EngravingItem*> Page::items(const RectF& rect)
 {
     if (!m_bspTreeValid) {

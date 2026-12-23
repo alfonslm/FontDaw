@@ -160,29 +160,73 @@ RowLayout {
     Component {
         id: visibilityControlsComp
 
-        VisibilityControls {
-            navigationPanel: root.navigationPanel
-            navigationRow: root.navigationRow
+        // FontDaw S2: an Item around the controls, so the audio track's symbol can lie over them
+        Item {
+            id: controlsArea
 
-            title: root.title
-            isRootControl: prv.type === LayoutPanelItemType.PART || prv.isSharedPart
+            // FontDaw S2: the row of an audio track (picture 2b)
+            readonly property bool isAudio: Boolean(root.item) && root.item.isAudio === true
 
-            // A group that isn't combined is dimmed
-            useVisibilityButton: !prv.isEyeHidden
-            opacity: prv.isSharedPart && !root.isEnabled ? 0.7 : 1
+            VisibilityControls {
+                id: visibilityControls
 
-            isVisible: prv.isItemVisible
-            onVisibilityButtonClicked: function(isVisible) {
-                root.visibilityToggled(!isVisible)
+                anchors.fill: parent
+
+                navigationPanel: root.navigationPanel
+                navigationRow: root.navigationRow
+
+                title: root.title
+                isRootControl: prv.type === LayoutPanelItemType.PART || prv.isSharedPart
+
+                // A group that isn't combined is dimmed
+                useVisibilityButton: !prv.isEyeHidden
+                opacity: prv.isSharedPart && !root.isEnabled ? 0.7 : 1
+
+                isVisible: prv.isItemVisible
+                onVisibilityButtonClicked: function(isVisible) {
+                    root.visibilityToggled(!isVisible)
+                }
+
+                isEnabled: root.isEnabled
+
+                isExpandable: Boolean(root.item) && root.item.isExpandable
+                isExpanded: root.isExpanded
+                expandableDepth: root.depth
+                // FontDaw S2: keep the arrow's place for the audio track's symbol
+                makeRoomForExpandButton: controlsArea.isAudio || root.depth !== 0
+                onExpandButtonClicked: function(expand) {
+                    root.expandToggled(expand)
+                }
             }
 
-            isEnabled: root.isEnabled
+            // FontDaw S2, a stopgap until FD-180 (a framework slot for an icon in the arrow's place):
+            // the waveform symbol over the unused expand button of an audio track's row, found by
+            // the button's objectName. It depends on VisibilityControls' layout; FD-180 replaces it.
+            StyledIconLabel {
+                id: audioSymbol
 
-            isExpandable: Boolean(root.item) && root.item.isExpandable
-            isExpanded: root.isExpanded
-            expandableDepth: root.depth
-            onExpandButtonClicked: function(expand) {
-                root.expandToggled(expand)
+                function findExpandButton(item) {
+                    for (let i = 0; i < item.children.length; ++i) {
+                        const child = item.children[i]
+                        if (child.objectName === "ExpandBtn") {
+                            return child
+                        }
+                        const found = findExpandButton(child)
+                        if (found) {
+                            return found
+                        }
+                    }
+                    return null
+                }
+
+                readonly property Item expandSlot: controlsArea.isAudio ? findExpandButton(visibilityControls) : null
+
+                visible: Boolean(expandSlot)
+                x: expandSlot ? expandSlot.parent.x + expandSlot.x + (expandSlot.width - width) / 2 : 0
+                y: expandSlot ? expandSlot.parent.y + expandSlot.y + (expandSlot.height - height) / 2 : 0
+
+                iconCode: IconCode.WAVEFORM
+                opacity: prv.isItemVisible ? 1 : 0.75
             }
         }
     }

@@ -31,14 +31,17 @@
 #include <QThread>
 
 #include "draw/types/font.h"
+#include "draw/types/painterpath.h"
 #include "draw/types/pen.h"
 
+#include "engraving/dom/barline.h"
 #include "engraving/dom/measure.h"
 #include "engraving/dom/mscore.h"
 #include "engraving/dom/page.h"
 #include "engraving/dom/part.h"
 #include "engraving/dom/repeatlist.h"
 #include "engraving/dom/score.h"
+#include "engraving/dom/segment.h"
 #include "engraving/dom/staff.h"
 #include "engraving/dom/system.h"
 #include "engraving/dom/tempotimeline.h"
@@ -63,6 +66,9 @@ constexpr double POINT = mu::engraving::DPI / 72.0;
 constexpr double CLIP_NAME_PT = 7.0;
 constexpr double MISSING_CLIP_NAME_PT = 9.0;
 constexpr double TIME_LEFT_PT = 11.0;
+//! FD-124: the gap between a cut clip's dashed edge and the final bar line, in spaces: a hairline,
+//! so the dashed edge shows, snug against the bar line and never through it (answer 6)
+constexpr double CUT_GAP_SP = 0.2;
 
 struct Colors {
     muse::Color text;      // the notation's colour: zero line, symbol, outlines, names
@@ -102,6 +108,22 @@ muse::Color bandColor(const WaveformPeaks::Bands& b)
         return muse::Color(128, 128, 128);
     }
     return muse::Color(b.low * 255 / maxBand, b.mid * 255 / maxBand, b.high * 255 / maxBand);
+}
+
+//! FD-124: canvas x of the left edge of the final bar line (its thin line), or nullopt
+std::optional<double> finalBarLineLeft(const Score* score)
+{
+    const Measure* last = score ? score->lastMeasure() : nullptr;
+    const Segment* seg = last ? last->findSegmentR(SegmentType::EndBarLine, last->ticks()) : nullptr;
+    if (!seg) {
+        return std::nullopt;
+    }
+    for (const EngravingItem* e : seg->elist()) {
+        if (e && e->isBarLine()) {
+            return e->canvasBoundingRect().left();
+        }
+    }
+    return std::nullopt;
 }
 
 QString formatSecs(double secs)
@@ -163,6 +185,19 @@ void paintPiece(Painter* painter, const Score* score, const SystemIndex& systems
         return;
     }
 
+    // FD-124 (S2 step 5, picture fd124-cut-edge-c): a clip that runs past the end of the score is
+    // cut snug against the final bar line, never through it, on the last measure's system (a frame
+    // after the last bar is a system of its own)
+    const Measure* lastMeasure = score->lastMeasure();
+    const bool cut = clipEnd > scoreEndSecs && piece.continuesRight && lastMeasure && piece.system == lastMeasure->system();
+    const std::optional<double> barLeft = cut ? finalBarLineLeft(score) : std::nullopt;
+    if (barLeft) {
+        x1 = std::min(x1, *barLeft - CUT_GAP_SP * sp);
+        if (x1 <= x0) {
+            return;
+        }
+    }
+
     const RectF frame(x0, band.top - 0.4 * sp, x1 - x0, (band.bottom - band.top) + 0.8 * sp);
 
     // Frame: grey with a faint fill (no fill in black and white); dashed when the audio is missing
@@ -173,7 +208,25 @@ void paintPiece(Painter* painter, const Score* score, const SystemIndex& systems
     painter->setPen(framePen);
     // No fill in black and white: clear the brush, which the score's own drawing may have left set
     painter->setBrush(colors.fill.alpha() > 0 ? Brush(colors.fill) : Brush(BrushStyle::NoBrush));
-    painter->drawRoundedRect(frame, 0.3 * sp, 0.3 * sp);
+    if (barLeft) {
+        // Rounded on the left, open on the right, where a dashed side shows the cut
+        const double r = 0.3 * sp;
+        PainterPath outline;
+        outline.moveTo(x1, frame.top());
+        outline.lineTo(x0 + r, frame.top());
+        outline.arcTo(RectF(x0, frame.top(), 2 * r, 2 * r), 90, 90);
+        outline.lineTo(x0, frame.bottom() - r);
+        outline.arcTo(RectF(x0, frame.bottom() - 2 * r, 2 * r, 2 * r), 180, 90);
+        outline.lineTo(x1, frame.bottom());
+        painter->drawPath(outline);
+        Pen dashed(colors.frame, std::max(px, 0.08 * sp));
+        dashed.setDashPattern({ 3.0, 3.0 });
+        painter->setPen(dashed);
+        painter->drawLine(PointF(x1, frame.top()), PointF(x1, frame.bottom()));
+        painter->setPen(framePen);
+    } else {
+        painter->drawRoundedRect(frame, 0.3 * sp, 0.3 * sp);
+    }
     painter->setBrush(BrushStyle::NoBrush);
 
     Font font(Font::FontFamily(u"Edwin"), Font::Type::Text);
@@ -313,28 +366,45 @@ void paintPiece(Painter* painter, const Score* score, const SystemIndex& systems
         painter->drawText(PointF(x0 + 0.3 * sp, band.top - 0.6 * sp), clip.label);
     }
 
-    // Past the final bar line: cut there, with an arrow scaled to the notes and the time left
-    // (the last measure's system: a frame after the last bar is a system of its own). Its place in
-    // print is open (FD-124); in continuous view on screen it is drawn unclipped, as in S1.
-    const Measure* lastMeasure = score->lastMeasure();
-    if (clipEnd > scoreEndSecs && piece.continuesRight && lastMeasure && piece.system == lastMeasure->system()) {
+    // FD-124 (decided 18 November 2026; fd124-time-left-top.svg, -bottom.svg, fd124-cut-edge-c.png):
+    // the time left, as an architect-style pointer inside the margin. An arrow along the staff
+    // ends at the final bar line; a pointer line from just past the shaft's middle points at the
+    // cut edge, stopping short of the bar line; the time sits beside the shaft, away from the
+    // staff. Above the staff unless the clip says below (S5's X flips it). The same on screen and
+    // in print. Sizes in spaces, from the approved picture.
+    if (barLeft) {
         painter->save();
         if (endMarkUnclipped) {
             painter->setClipping(false);
         }
-        const double ax = x1 + 1.0 * sp;
-        const double len = 3.0 * sp;
-        painter->setPen(Pen(colors.text, 0.18 * sp));
-        painter->drawLine(PointF(ax, band.mid), PointF(ax + len, band.mid));
-        const PointF head[] = { PointF(ax + len + 0.2 * sp, band.mid), PointF(ax + len - 1.0 * sp, band.mid - 0.7 * sp),
-                                PointF(ax + len - 1.0 * sp, band.mid + 0.7 * sp) };
+        const bool below = clip.timeLeftBelow;
+        const double edgeY = below ? frame.bottom() : frame.top();
+        const double away = below ? 1.0 : -1.0; // away from the staff
+        const double shaftY = edgeY + away * 1.4 * sp;
+        const double tipX = *barLeft + 0.2 * sp;
+        const double shaftStart = tipX - 7.3 * sp;
+        const double headLength = 0.95 * sp;
+        const double headHalf = 0.4 * sp;
+
+        painter->setPen(Pen(colors.text, 0.13 * sp));
+        painter->drawLine(PointF(shaftStart, shaftY), PointF(tipX - headLength, shaftY));
+        const PointF head[] = { PointF(tipX, shaftY), PointF(tipX - headLength, shaftY - headHalf),
+                                PointF(tipX - headLength, shaftY + headHalf) };
         painter->setBrush(Brush(colors.text));
         painter->drawPolygon(head, 3);
         painter->setBrush(BrushStyle::NoBrush);
+
+        const double pointerFrom = shaftStart + 0.59 * (tipX - shaftStart);
+        painter->drawLine(PointF(pointerFrom, shaftY), PointF(*barLeft - 0.43 * sp, edgeY + away * 0.43 * sp));
+
         Font timeFont(Font::FontFamily(u"Edwin"), Font::Type::Text);
         timeFont.setPointSizeF(TIME_LEFT_PT);
         painter->setFont(timeFont);
-        painter->drawText(PointF(ax + len + 0.8 * sp, band.mid + 0.8 * sp), muse::String::fromQString(formatSecs(clipEnd - scoreEndSecs)));
+        const double textCentre = shaftStart + 1.85 * sp;
+        const RectF textBox = below ? RectF(textCentre - 3.0 * sp, shaftY + 0.3 * sp, 6.0 * sp, 3.0 * sp)
+                              : RectF(textCentre - 3.0 * sp, shaftY - 3.3 * sp, 6.0 * sp, 3.0 * sp);
+        painter->drawText(textBox, AlignHCenter | (below ? AlignTop : AlignBottom), TextDontClip,
+                          muse::String::fromQString(formatSecs(clipEnd - scoreEndSecs)));
         painter->restore();
     }
 }

@@ -41,6 +41,7 @@
 #include "dom/barline.h"
 #include "dom/beam.h"
 #include "dom/bend.h"
+#include "dom/boxline.h"
 #include "dom/bracket.h"
 #include "dom/breath.h"
 
@@ -181,6 +182,8 @@ void SingleDraw::drawItem(const EngravingItem* item, Painter* painter, const Pai
     case ElementType::BEAM:         draw(item_cast<const Beam*>(item), painter, opt);
         break;
     case ElementType::BEND:         draw(item_cast<const Bend*>(item), painter, opt);
+        break;
+    case ElementType::BOXLINE_SEGMENT: draw(item_cast<const BoxLineSegment*>(item), painter, opt);
         break;
     case ElementType::BRACKET:      draw(item_cast<const Bracket*>(item), painter, opt);
         break;
@@ -566,7 +569,7 @@ void SingleDraw::draw(const Note* item, Painter* painter, const PaintOptions& op
         painter->setPen(c);
         double startPosX = ldata->bbox().x();
 
-        painter->drawText(PointF(startPosX, tab->fretFontYOffset() * item->magS()), item->fretString());
+        painter->drawText(PointF(startPosX, tab->fretFontYOffset() * item->magS()), ldata->fretString.value());
     }
     // NOT tablature
     else {
@@ -970,6 +973,7 @@ void SingleDraw::draw(const Bend* item, Painter* painter, const PaintOptions& op
             int idx = (item->points()[pt + 1].pitch + 12) / 25;
             const char* l = item->label[idx];
             double ty = y2;       // - _spatium;
+            painter->setFont(f); // FontDaw (FD-324): for each label
             painter->drawText(RectF(x2, ty, .0, .0),
                               muse::draw::AlignHCenter | muse::draw::AlignBottom,
                               muse::draw::TextDontClip,
@@ -993,6 +997,52 @@ void SingleDraw::draw(const Bend* item, Painter* painter, const PaintOptions& op
         x = x2;
         y = y2;
     }
+}
+
+static void setDashAndGapLen(const SLine* line, double& dash, double& gap, Pen& pen)
+{
+    static constexpr double DOTTED_DASH_LEN = 0.01;
+    static constexpr double DOTTED_GAP_LEN = 1.99;
+    switch (line->lineStyle()) {
+    case LineType::SOLID:
+        break;
+    case LineType::DASHED:
+        dash = line->dashLineLen(), gap = line->dashGapLen();
+        break;
+    case LineType::DOTTED:
+        dash = DOTTED_DASH_LEN, gap = DOTTED_GAP_LEN;
+        pen.setCapStyle(PenCapStyle::RoundCap); // round dots
+        break;
+    }
+}
+
+void SingleDraw::draw(const BoxLineSegment* item, Painter* painter, const PaintOptions& opt)
+{
+    TRACE_DRAW_ITEM;
+
+    const BoxLineSegment::LayoutData* ldata = item->ldata();
+    IF_ASSERT_FAILED(ldata) {
+        return;
+    }
+
+    const BoxLine* box = item->boxLine();
+
+    const Color color = item->curColor(box->visible(), box->lineColor(), opt);
+    Pen pen(color, item->absoluteFromSpatium(box->lineWidth()),
+            PenStyle::SolidLine, PenCapStyle::FlatCap, PenJoinStyle::MiterJoin);
+
+    double dash = 0;
+    double gap = 0;
+    setDashAndGapLen(box, dash, gap, pen);
+
+    if (box->lineStyle() != LineType::SOLID) {
+        pen.setDashPattern({ dash, gap });
+    }
+
+    painter->setPen(pen);
+    painter->setBrush(BrushStyle::NoBrush);
+
+    painter->drawRect(ldata->rect);
 }
 
 void SingleDraw::draw(const Bracket* item, Painter* painter, const PaintOptions& opt)
@@ -1146,7 +1196,7 @@ void SingleDraw::draw(const Fermata* item, Painter* painter, const PaintOptions&
 {
     TRACE_DRAW_ITEM;
     painter->setPen(item->curColor(opt));
-    item->drawSymbol(item->symId(), painter, PointF(-0.5 * item->width(), 0.0));
+    item->drawSymbol(item->ldata()->symId, painter, PointF(-0.5 * item->width(), 0.0));
 }
 
 void SingleDraw::draw(const FiguredBass* item, Painter* painter, const PaintOptions& opt)
@@ -1228,6 +1278,7 @@ void SingleDraw::draw(const FiguredBassItem* item, Painter* painter, const Paint
     // closing cont.line parenthesis
     if (item->parenth5() != FiguredBassItem::Parenthesis::NONE) {
         int x = lineEndX > 0.0 ? lineEndX : ldata->textWidth;
+        painter->setFont(f); // FontDaw (FD-324 singledraw-double-scale): drawText scales the font it finds, also one it has scaled
         painter->drawText(RectF(x, 0, ldata->bbox().width(), ldata->bbox().height()),
                           muse::draw::AlignLeft | muse::draw::AlignTop,
                           muse::draw::TextDontClip,
@@ -1623,23 +1674,6 @@ void SingleDraw::draw(const TextFragment& textFragment, const TextBase* item, mu
 {
     painter->setFont(textFragment.font(item));
     painter->drawText(textFragment.pos, textFragment.text);
-}
-
-static void setDashAndGapLen(const SLine* line, double& dash, double& gap, Pen& pen)
-{
-    static constexpr double DOTTED_DASH_LEN = 0.01;
-    static constexpr double DOTTED_GAP_LEN = 1.99;
-    switch (line->lineStyle()) {
-    case LineType::SOLID:
-        break;
-    case LineType::DASHED:
-        dash = line->dashLineLen(), gap = line->dashGapLen();
-        break;
-    case LineType::DOTTED:
-        dash = DOTTED_DASH_LEN, gap = DOTTED_GAP_LEN;
-        pen.setCapStyle(PenCapStyle::RoundCap); // round dots
-        break;
-    }
 }
 
 static std::vector<double> distributedDashPattern(double dash, double gap, double lineLength)
@@ -2479,7 +2513,7 @@ void SingleDraw::draw(const TremoloSingleChord* item, Painter* painter, const Pa
     } else {
         painter->setBrush(Brush(item->curColor(opt)));
         painter->setNoPen();
-        painter->drawPath(item->path());
+        painter->drawPath(ldata->path());
     }
 
     // vertical line (stem)
@@ -2491,7 +2525,7 @@ void SingleDraw::draw(const TremoloSingleChord* item, Painter* painter, const Pa
         if (item->isBuzzRoll()) {
             painter->drawLine(LineF(x, -sp, x, ldata->bbox().bottom() + sp));
         } else {
-            painter->drawLine(LineF(x, -sp * .5, x, item->path().boundingRect().height() + sp));
+            painter->drawLine(LineF(x, -sp * .5, x, ldata->path().boundingRect().height() + sp));
         }
     }
 }

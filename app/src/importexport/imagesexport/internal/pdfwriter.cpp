@@ -44,7 +44,7 @@ std::vector<INotationWriter::UnitType> PdfWriter::supportedUnitTypes() const
     return { UnitType::PER_PART, UnitType::MULTI_PART };
 }
 
-Ret PdfWriter::write(INotationPtr notation, io::IODevice& destinationDevice, const Options& options)
+Ret PdfWriter::writeSync(INotationPtr notation, io::IODevice& destinationDevice, const Options& options)
 {
     UnitType unitType = unitTypeFromOptions(options);
     IF_ASSERT_FAILED(unitType == UnitType::PER_PART) {
@@ -60,7 +60,7 @@ Ret PdfWriter::write(INotationPtr notation, io::IODevice& destinationDevice, con
     buf.open(QIODevice::WriteOnly);
 
     QPdfWriter pdfWriter(&buf);
-    preparePdfWriter(pdfWriter, notation->projectWorkTitleAndPartName(), notation->painting()->pageSizeInch().toQSizeF());
+    preparePdfWriter(pdfWriter, notation->projectWorkTitleAndPartName().toQString(), notation->painting()->pageSizeInch().toQSizeF());
 
     prepareAudioStavesForOutput(notation->iocContext()); // FontDaw (Batch 2 S4)
     Painter painter(&pdfWriter, "pdfwriter");
@@ -92,7 +92,7 @@ Ret PdfWriter::write(INotationPtr notation, io::IODevice& destinationDevice, con
     return true;
 }
 
-Ret PdfWriter::writeList(const INotationPtrList& notations, io::IODevice& destinationDevice, const Options& options)
+Ret PdfWriter::writeListSync(const INotationPtrList& notations, io::IODevice& destinationDevice, const Options& options)
 {
     IF_ASSERT_FAILED(!notations.empty()) {
         return make_ret(Ret::Code::UnknownError);
@@ -113,7 +113,7 @@ Ret PdfWriter::writeList(const INotationPtrList& notations, io::IODevice& destin
     buf.open(QIODevice::WriteOnly);
 
     QPdfWriter pdfWriter(&buf);
-    preparePdfWriter(pdfWriter, firstNotation->projectWorkTitle(), firstNotation->painting()->pageSizeInch().toQSizeF());
+    preparePdfWriter(pdfWriter, firstNotation->projectWorkTitle().toQString(), firstNotation->painting()->pageSizeInch().toQSizeF());
 
     prepareAudioStavesForOutput(firstNotation->iocContext()); // FontDaw (Batch 2 S4)
     Painter painter(&pdfWriter, "pdfwriter");

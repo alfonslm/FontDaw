@@ -24,7 +24,7 @@
 // inverted in every theme; this keeps it so by storing false. It runs once per settings store,
 // guarded by a stored marker, so a later choice of the user is never touched, and it looks at the
 // stored value of "Invert score", not only at whether one is stored.
-// Called from NotationConfiguration::init before the defaults are set (a default makes a value
+// Called from NotationViewConfiguration::init (notationscene) before the defaults are set (a default makes a value
 // look stored).
 
 #pragma once

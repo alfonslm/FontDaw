@@ -28,11 +28,6 @@ using namespace muse::audio;
 using namespace mu::iex::audioexport;
 using namespace muse::io;
 
-muse::Ret FlacWriter::write(notation::INotationPtr notation, muse::io::IODevice& destinationDevice, const Options&)
-{
-    return doWriteAndWait(notation, destinationDevice, soundTrackFormat());
-}
-
 SoundTrackFormat FlacWriter::soundTrackFormat() const
 {
     return SoundTrackFormat {

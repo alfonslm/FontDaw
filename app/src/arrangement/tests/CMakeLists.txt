@@ -31,8 +31,10 @@ set(MODULE_TEST_SRC
     ${CMAKE_CURRENT_LIST_DIR}/arrangementtests.cpp
     ${CMAKE_CURRENT_LIST_DIR}/arrangementundotests.cpp
     ${CMAKE_CURRENT_LIST_DIR}/audioparttests.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/audiopartruletests.cpp
     ${CMAKE_CURRENT_LIST_DIR}/audiostaffhiddentests.cpp
     ${CMAKE_CURRENT_LIST_DIR}/audiostaffpainterbenchmark.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/audiostaffpaintercuttests.cpp
     ${CMAKE_CURRENT_LIST_DIR}/audiostaffpainterpreparetests.cpp
     ${CMAKE_CURRENT_LIST_DIR}/audioassetstoretests.cpp
     ${CMAKE_CURRENT_LIST_DIR}/mappedfiletests.cpp

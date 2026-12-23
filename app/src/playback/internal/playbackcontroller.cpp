@@ -1210,6 +1210,7 @@ void PlaybackController::resetPlayback()
     m_soloMuteStatesUpdatePending = false; // FontDaw (FD-162): a pending recompute must not block later ones
 
     m_isPlaybackInited = false;
+    LOGI() << "FD-161 playback reset"; // FontDaw: the order of setup events, for mixer reports
     m_playbackInited.send(m_isPlaybackInited);
 
     m_onlineSoundsController->reset();
@@ -1288,6 +1289,7 @@ void PlaybackController::doAddTrack(const InstrumentTrackId& instrumentTrackId, 
         //! NOTE It may be that while we were adding a track, the notation was already closed (or opened another)
         //! This situation can be if the notation was opened and immediately closed.
         if (notationPlaybackKey() != tctx.playbackKey) {
+            LOGI() << "FD-161 track " << trackId << " answered for a notation no longer current: dropped"; // FontDaw
             return;
         }
 
@@ -1387,6 +1389,7 @@ void PlaybackController::addAuxTrack(aux_channel_idx_t index, bool projectHadNoA
         //! NOTE It may be that while we were adding a track, the notation was already closed (or opened another)
         //! This situation can be if the notation was opened and immediately closed.
         if (notationPlaybackKey() != tctx.playbackKey) {
+            LOGI() << "FD-161 aux track " << trackId << " answered for a notation no longer current: dropped"; // FontDaw
             return;
         }
 
@@ -1629,9 +1632,10 @@ std::optional<AutomationEnvelope> PlaybackController::buildAutomationEnvelope(co
         return std::nullopt;
     }
 
+    // Repeat passes hold the same points, so with Play Repeats off the first pass wins (insert doesn't overwrite)
     AutomationEnvelope envelope;
-    for (const auto& [tick, point] : curve) {
-        envelope.insert({ playedTickToSecs(tick), point.value });
+    for (const auto& [utick, point] : curve) {
+        envelope.insert({ notationPlayback()->utickToSec(utick), point.value });
     }
 
     return envelope;
@@ -1746,6 +1750,7 @@ void PlaybackController::setupPlayback()
     setupPlayer();
 
     m_isPlaybackInited = true;
+    LOGI() << "FD-161 playback set up; tracks loading " << m_loadingTrackCount; // FontDaw: for mixer reports
     m_playbackInited.send(m_isPlaybackInited);
 }
 
@@ -1885,6 +1890,8 @@ void PlaybackController::setupTracks()
         m_loadingProgress.progress(current, trackCount, title);
 
         if (m_loadingTrackCount == 0) {
+            LOGI() << "FD-161 playback tracks loaded; instrument tracks " << m_instrumentTrackIdMap.size()
+                   << ", aux tracks " << m_auxTrackIdMap.size(); // FontDaw: for mixer reports
             m_loadingProgress.finish(muse::make_ok());
             m_isPlayAllowedChanged.send(isPlayAllowed());
         }

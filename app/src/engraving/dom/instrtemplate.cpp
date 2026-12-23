@@ -23,6 +23,8 @@
 #include <limits>
 #include "instrtemplate.h"
 
+#include "fontdawaudiotemplate.h"
+
 #include "io/file.h"
 #include "containers.h"
 #include "translation.h"
@@ -231,6 +233,7 @@ void InstrumentTemplate::init(const InstrumentTemplate& t)
     trackName = t.trackName;
     instrumentName = t.instrumentName;
     description = t.description;
+    initId = t.initId;
     musicXmlId = t.musicXmlId;
     staffCount = t.staffCount;
     extended = t.extended;
@@ -565,6 +568,7 @@ void InstrumentTemplate::read(XmlReader& e)
                 String id_ = id;
                 init(*ttt);
                 id = id_;
+                initId = val; // init() copied the base template's own
             } else {
                 LOGD("InstrumentTemplate:: init instrument <%s> not found", muPrintable(val));
             }
@@ -718,6 +722,24 @@ const InstrumentTemplate* searchTemplate(const String& name)
     return 0;
 }
 
+const InstrumentTemplate* searchTablatureTemplate(const String& templateId)
+{
+    if (templateId.empty()) {
+        return nullptr;
+    }
+
+    // Some templates are based on others without being their tablature version
+    for (const InstrumentGroup* g : instrumentGroups) {
+        for (const InstrumentTemplate* it : g->instrumentTemplates) {
+            if (it->initId == templateId && it->staffTypePreset && it->staffTypePreset->isTabStaff()) {
+                return it;
+            }
+        }
+    }
+
+    return nullptr;
+}
+
 // Given an unknown instrument (i.e. one that lacks a valid MuseScore ID),
 // compare it to each of our built-in instruments and return the strongest
 // available match, or `nullptr` if no match is found.
@@ -787,7 +809,7 @@ const InstrumentTemplate* combinedTemplateSearch(const Instrument& instrument)
 
     for (const InstrumentGroup* group : instrumentGroups) {
         for (const InstrumentTemplate* templ : group->instrumentTemplates) {
-            if (templ->trait.name == u"[hide]") {
+            if (templ->trait.name == u"[hide]" || isAudioTrackTemplate(templ)) { // FontDaw: never a guess
                 continue;
             }
 
@@ -897,7 +919,7 @@ const InstrumentTemplate* searchTemplateForInstrNameList(const std::vector<Strin
 
         for (const InstrumentGroup* g : instrumentGroups) {
             for (const InstrumentTemplate* it : g->instrumentTemplates) {
-                if (it->useDrumset != useDrumset) {
+                if (it->useDrumset != useDrumset || isAudioTrackTemplate(it)) { // FontDaw: never a guess
                     continue;
                 }
 
@@ -944,7 +966,7 @@ const InstrumentTemplate* searchTemplateForMidiProgram(int bank, int program, bo
 {
     for (const InstrumentGroup* g : instrumentGroups) {
         for (const InstrumentTemplate* it : g->instrumentTemplates) {
-            if (it->useDrumset != useDrumset) {
+            if (it->useDrumset != useDrumset || isAudioTrackTemplate(it)) { // FontDaw: never a guess
                 continue;
             }
 
@@ -981,7 +1003,7 @@ InstrumentIndex searchTemplateIndexForTrackName(const String& trackName)
     int grpIndex = 0;
     for (const InstrumentGroup* g : instrumentGroups) {
         for (const InstrumentTemplate* it : g->instrumentTemplates) {
-            if (it->trackName == trackName) {
+            if (it->trackName == trackName && !isAudioTrackTemplate(it)) { // FontDaw: never a guess
                 return InstrumentIndex(grpIndex, instIndex, it);
             }
             ++instIndex;
@@ -1111,6 +1133,9 @@ ClefType defaultClef(int program)
 
     for (const InstrumentGroup* g : instrumentGroups) {
         for (const InstrumentTemplate* it : g->instrumentTemplates) {
+            if (isAudioTrackTemplate(it)) { // FontDaw: never a guess
+                continue;
+            }
             if (it->channel[0].bank() == 0 && it->channel[0].program() == program) {
                 return it->clefTypes[0].concertClef;
             }

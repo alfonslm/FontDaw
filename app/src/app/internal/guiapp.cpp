@@ -12,6 +12,9 @@
 #include "commandlineparser.h"
 #endif
 
+#include "fslayout/perf/guistallwatchdog.h" // FontDaw (0.1.3 step 0)
+#include "fslayout/perf/layouttimers.h" // FontDaw (0.1.3 step 0)
+
 #include "log.h"
 
 using namespace muse;
@@ -108,9 +111,19 @@ QString MuseScoreGuiApp::mainWindowQmlPath(const QString& platform) const
     return QString(":/qt/qml/MuseScore/AppShell/platform/%1/Main.qml").arg(platform);
 }
 
+// TODO(FontDaw 0.1.3 step 1, docs/fontdaw/design/fsharp-rewrite/04-threading.md): the unclean-exit marker that selects classic layout for the session.
 void MuseScoreGuiApp::doStartupScenario(const muse::modularity::ContextPtr& ctxId)
 {
     auto startupScenario = muse::modularity::ioc(ctxId)->resolve<IStartupScenario>("app");
+
+    // FontDaw (0.1.3 step 0): the GUI thread is this one; the stall watchdog lives as long as the app
+    mu::fslayout::perf::setGuiThread();
+    if (mu::fslayout::perf::isEnabled()) {
+        static mu::fslayout::perf::GuiStallWatchdog s_stallWatchdog;
+        s_stallWatchdog.start();
+        // stopped before Qt goes away, so its QTimer is not destroyed after the application
+        QObject::connect(qApp, &QCoreApplication::aboutToQuit, []() { s_stallWatchdog.stop(); });
+    }
 
     //! NOTE Apply startup options
     const std::shared_ptr<MuseScoreCmdOptions> options = std::dynamic_pointer_cast<MuseScoreCmdOptions>(contextData(ctxId).options);

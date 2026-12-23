@@ -38,9 +38,50 @@ protected:
 TEST_F(PointerTools_CommandSectionsTests, Articulations)
 {
     for (const char* name : { "toggle-articulation/sforzato", "toggle-articulation/staccato", "toggle-articulation/tenuto", "toggle-articulation/marcato",
-                              "add-up-bow", "add-down-bow", "toggle-laissez-vibrer" }) {
+                              "toggle-bow/up", "toggle-bow/down", "toggle-laissez-vibrer" }) {
         EXPECT_EQ(notation(name), Section::Articulations) << name;
     }
+}
+
+TEST_F(PointerTools_CommandSectionsTests, RenamedGuitarBendsAreArticulations)
+{
+    // "grace-note-bend" must not fall to the "grace" rule (Ornaments)
+    for (const char* name : { "add-guitar-bend/bend", "add-guitar-bend/pre-bend", "add-guitar-bend/grace-note-bend",
+                              "add-guitar-bend/slight-bend", "add-guitar-bend/dive", "add-guitar-bend/pre-dive",
+                              "add-guitar-bend/dip", "add-guitar-bend/scoop" }) {
+        EXPECT_EQ(notation(name), Section::Articulations) << name;
+    }
+}
+
+TEST_F(PointerTools_CommandSectionsTests, RenamedStaffImplodeExplodeIsEdit)
+{
+    EXPECT_EQ(notation("staff-implode-explode/explode"), Section::Edit);
+    EXPECT_EQ(notation("staff-implode-explode/implode"), Section::Edit);
+}
+
+TEST_F(PointerTools_CommandSectionsTests, RenamedPitchCommandsAreNotes)
+{
+    for (const char* name : { "change-pitch/up", "change-pitch/down", "change-pitch/up-octave", "change-pitch/down-octave",
+                              "respell-pitches/sharps", "respell-pitches/flats" }) {
+        EXPECT_EQ(notation(name), Section::Notes) << name;
+    }
+}
+
+TEST_F(PointerTools_CommandSectionsTests, RenamedStringMovesAreSelection)
+{
+    EXPECT_EQ(notation("change-pitch/string-above"), Section::Selection);
+    EXPECT_EQ(notation("change-pitch/string-below"), Section::Selection);
+}
+
+TEST_F(PointerTools_CommandSectionsTests, RenamedSwapChordRestIsEdit)
+{
+    EXPECT_EQ(notation("swap-chord-rest/left"), Section::Edit);
+    EXPECT_EQ(notation("swap-chord-rest/right"), Section::Edit);
+}
+
+TEST_F(PointerTools_CommandSectionsTests, RenamedAutoplaceSelectionIsLayout)
+{
+    EXPECT_EQ(notation("toggle-autoplace/selection"), Section::Layout);
 }
 
 TEST_F(PointerTools_CommandSectionsTests, CommandPathIsWhatTheRulesLookAt)

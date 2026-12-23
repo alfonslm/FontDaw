@@ -49,6 +49,10 @@ Ret ShortcutsRegisterStub::setAdditionalShortcuts(const std::string&, const Shor
     return make_ret(Ret::Code::NotImplemented);
 }
 
+void ShortcutsRegisterStub::setCommandScope(const rcommand::Command&, const std::string&)
+{
+}
+
 const Shortcut& ShortcutsRegisterStub::shortcut(const rcommand::Command&) const
 {
     static Shortcut s;
@@ -56,6 +60,13 @@ const Shortcut& ShortcutsRegisterStub::shortcut(const rcommand::Command&) const
 }
 
 const Shortcut& ShortcutsRegisterStub::defaultShortcut(const rcommand::Command&) const
+{
+    static Shortcut s;
+    return s;
+}
+
+// FontDaw (FD-256)
+const Shortcut& ShortcutsRegisterStub::defaultShortcut(const rcommand::Command&, const std::string&) const
 {
     static Shortcut s;
     return s;

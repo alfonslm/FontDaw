@@ -28,11 +28,6 @@ using namespace muse;
 using namespace muse::audio;
 using namespace mu::iex::audioexport;
 
-Ret AacWriter::write(notation::INotationPtr notation, io::IODevice& destinationDevice, const Options& options)
-{
-    return doWriteAndWait(notation, destinationDevice, soundTrackFormat(), options);
-}
-
 SoundTrackFormat AacWriter::soundTrackFormat() const
 {
     return SoundTrackFormat {

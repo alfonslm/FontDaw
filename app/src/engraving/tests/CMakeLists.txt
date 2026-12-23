@@ -33,8 +33,10 @@ set(MODULE_TEST_SRC
     ${CMAKE_CURRENT_LIST_DIR}/utils/testutils.h
 
     ${CMAKE_CURRENT_LIST_DIR}/barline_tests.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/barlinemasks_tests.cpp # FontDaw: FD-280
     ${CMAKE_CURRENT_LIST_DIR}/beam_tests.cpp
     ${CMAKE_CURRENT_LIST_DIR}/box_tests.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/boxline_tests.cpp
     ${CMAKE_CURRENT_LIST_DIR}/breath_tests.cpp
     ${CMAKE_CURRENT_LIST_DIR}/bsptree_tests.cpp
     ${CMAKE_CURRENT_LIST_DIR}/capo_tests.cpp
@@ -44,6 +46,7 @@ set(MODULE_TEST_SRC
     ${CMAKE_CURRENT_LIST_DIR}/clef_tests.cpp
     ${CMAKE_CURRENT_LIST_DIR}/compat114_tests.cpp
     ${CMAKE_CURRENT_LIST_DIR}/compat206_tests.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/compat_fontdaw012_tests.cpp # FontDaw: files of 0.1.0 to 0.1.2
     #${CMAKE_CURRENT_LIST_DIR}/concertpitch_tests.cpp doesn't compile and needs actualization
     ${CMAKE_CURRENT_LIST_DIR}/copypaste_tests.cpp
     ${CMAKE_CURRENT_LIST_DIR}/copypastesymbollist_tests.cpp
@@ -56,6 +59,7 @@ set(MODULE_TEST_SRC
     ${CMAKE_CURRENT_LIST_DIR}/element_tests.cpp
     ${CMAKE_CURRENT_LIST_DIR}/exchangevoices_tests.cpp
     ${CMAKE_CURRENT_LIST_DIR}/expression_tests.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/fontdawaudiostaff_tests.cpp
     ${CMAKE_CURRENT_LIST_DIR}/hairpin_tests.cpp
     ${CMAKE_CURRENT_LIST_DIR}/harpdiagram_tests.cpp
     ${CMAKE_CURRENT_LIST_DIR}/hideemptystaves_tests.cpp
@@ -84,7 +88,10 @@ set(MODULE_TEST_SRC
     ${CMAKE_CURRENT_LIST_DIR}/rhythmicgrouping_tests.cpp
     ${CMAKE_CURRENT_LIST_DIR}/selectionfilter_tests.cpp
     ${CMAKE_CURRENT_LIST_DIR}/selectionrange_tests.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/sharedpart_tests.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/singledraw_tests.cpp # FontDaw (FD-324 singledraw-double-scale)
     ${CMAKE_CURRENT_LIST_DIR}/slur_tests.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/slurunshownvoice_tests.cpp # FontDaw (FD-316 slur-unshown-voice)
     ${CMAKE_CURRENT_LIST_DIR}/spanners_tests.cpp
     ${CMAKE_CURRENT_LIST_DIR}/split_tests.cpp
     ${CMAKE_CURRENT_LIST_DIR}/splitstaff_tests.cpp
@@ -95,6 +102,7 @@ set(MODULE_TEST_SRC
     ${CMAKE_CURRENT_LIST_DIR}/styledproperties_rw_tests.cpp
     ${CMAKE_CURRENT_LIST_DIR}/system_locks_tests.cpp
     ${CMAKE_CURRENT_LIST_DIR}/system_dividers_tests.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/system_dividers_save_tests.cpp
     ${CMAKE_CURRENT_LIST_DIR}/playedbeatmap_tests.cpp
     ${CMAKE_CURRENT_LIST_DIR}/tempotimeline_tests.cpp
     ${CMAKE_CURRENT_LIST_DIR}/textbase_tests.cpp
@@ -109,6 +117,7 @@ set(MODULE_TEST_SRC
     ${CMAKE_CURRENT_LIST_DIR}/changevisibility_tests.cpp
     ${CMAKE_CURRENT_LIST_DIR}/scoreutils_tests.cpp
     ${CMAKE_CURRENT_LIST_DIR}/voiceswitching_tests.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/figuredbass_tests.cpp # FontDaw (FD-313 figured-bass-paren)
     ${CMAKE_CURRENT_LIST_DIR}/fretbox_tests.cpp
     ${CMAKE_CURRENT_LIST_DIR}/fretdiagram_tests.cpp
     ${CMAKE_CURRENT_LIST_DIR}/engraving_xml_tests.cpp
@@ -120,12 +129,16 @@ set(MODULE_TEST_SRC
     ${CMAKE_CURRENT_LIST_DIR}/savethumbnail_tests.cpp
     ${CMAKE_CURRENT_LIST_DIR}/stafftypechange_linked_tests.cpp
     ${CMAKE_CURRENT_LIST_DIR}/stafftypechange_dup_tests.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/phantomrest_tests.cpp # FontDaw (FD-310)
     ${CMAKE_CURRENT_LIST_DIR}/automation/automation_tests.cpp
     ${CMAKE_CURRENT_LIST_DIR}/automation/automationrw_tests.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/automation/editautomationpoints_tests.cpp
     ${CMAKE_CURRENT_LIST_DIR}/automation/scoreautomationcontroller_tests.cpp
 
     ${CMAKE_CURRENT_LIST_DIR}/mocks/engravingconfigurationmock.h
 
+    ${CMAKE_CURRENT_LIST_DIR}/addedbarpart_tests.cpp # FontDaw (FD-328 added-bar-part-voice)
+    ${CMAKE_CURRENT_LIST_DIR}/loadgaprest_tests.cpp # FontDaw (FD-314 load-rest-over-note)
     ${CMAKE_CURRENT_LIST_DIR}/lv_tests.cpp
     ${CMAKE_CURRENT_LIST_DIR}/lineviewrange_tests.cpp # FontDaw (FD-258)
     ${CMAKE_CURRENT_LIST_DIR}/freeze_tests.cpp

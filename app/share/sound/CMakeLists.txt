@@ -43,4 +43,11 @@ if (MUE_INSTALL_SOUNDFONT)
           )
     endif ()
 
+    # FontDaw: the tuned-drum presets, made from MS Basic's samples, and their licence (FD-203).
+    install(FILES
+        "FontDaw Tuned Drums.sf3"
+        "FontDaw Tuned Drums_License.md"
+        DESTINATION ${MUSE_APP_INSTALL_RESOURCES_LOCATION}/sound
+        )
+
 endif (MUE_INSTALL_SOUNDFONT)

@@ -549,6 +549,7 @@ void ArrangementController::onProjectChanged()
     m_embedLinkedAudioInCopy = false;
     m_keys.clear();
     bindTimeMap();
+    addMissingTracks();
     addMissingAudioParts();
     refreshKeys();
 }
@@ -700,6 +701,31 @@ void ArrangementController::moveTrackSettings(const InstrumentTrackId& from, con
     }
 }
 
+void ArrangementController::addMissingTracks()
+{
+    // In the app only, as addMissingAudioParts: a command-line conversion exports the project as
+    // it is (FD-095); an empty track would add nothing to an export anyway
+    if (!m_addAudioStavesOnOpen) {
+        return;
+    }
+    const INotationProjectPtr project = projectSession()->project();
+    const IMasterNotationPtr master = project ? project->masterNotation() : nullptr;
+    const engraving::Score* score = master ? master->masterScore() : nullptr;
+    if (!score) {
+        return;
+    }
+
+    //! Batch 2 S2, rule 1 on open: an audio part that no track shows (a file made elsewhere, or
+    //! saved without its arrangement.json) gets an empty Musical track named after it. Not
+    //! recorded: it is how the file opens; the change marks the project modified.
+    for (const engraving::Part* part : audioPartsWithoutTrack(score, arrangement()->tracks())) {
+        const muse::RetVal<ArrTrackId> added = arrangement()->addAudioTrack(part->partName(), -1, TimeBase::Musical);
+        if (!added.ret || !arrangement()->setTrackPart(added.val, part->id())) {
+            LOGE() << "audio part " << part->id().toStdString() << " could not get a track";
+        }
+    }
+}
+
 void ArrangementController::addMissingAudioParts()
 {
     // In the app only: a command-line conversion exports the project as it is (FD-095)
@@ -767,6 +793,10 @@ void ArrangementController::bindTimeMap()
     if (master->notation() && master->notation()->undoStack()) {
         master->notation()->undoStack()->undoRedoNotification().onNotify(this, [this]() {
             arrangement()->onTempoMapChanged();
+            // S2 (Fable check of #301, finding 6): undoing an audio part's removal brings the
+            // track back before its part; the track's key follows the part, so look it up again
+            // now that both are back
+            refreshKeys();
         });
     }
 }

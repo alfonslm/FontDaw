@@ -31,6 +31,8 @@
 
 #include "log.h"
 
+#include "internal/fontdawpresets.h" // FontDaw (A2)
+
 using namespace muse::shortcuts;
 using namespace muse::ui;
 using namespace muse::rcommand;
@@ -100,6 +102,12 @@ void ShortcutsModel::load()
             continue;
         }
 
+        // FontDaw (A2): a user file may name a command that is not registered (yet): it keeps its
+        // key in the file, but has no row
+        if (!fontdaw::isRegistered(shortcut.command, *commandsRegister())) {
+            continue;
+        }
+
         const CommandInfo& info = commandsRegister()->commandInfo(shortcut.command);
 
         Item item;
@@ -131,6 +139,11 @@ void ShortcutsModel::load()
 
     commandShortcutsRegister()->currentPresetNameChanged().onReceive(this, [this](const std::string&) {
         emit currentPresetNameChanged();
+    }, async::Asyncable::Mode::SetReplace);
+
+    // FontDaw (A2): a preset saved or deleted here or in another window
+    commandShortcutsRegister()->presetsChanged().onNotify(this, [this]() {
+        emit presetsChanged();
     }, async::Asyncable::Mode::SetReplace);
 
     std::sort(m_items.begin(), m_items.end(), [](const Item& i1, const Item& i2) {
@@ -241,7 +254,7 @@ void ShortcutsModel::applySequenceToCurrentShortcut(const QString& newSequence, 
     currentShortcut.sequences = Shortcut::sequencesFromString(newSequence.toStdString());
     m_items[row].sequence = sequencesToNativeText(currentShortcut.sequences);
 
-    m_modifiedShortcuts[currentShortcut.command] = currentShortcut;
+    m_modifiedShortcuts[{ currentShortcut.command, currentShortcut.scope }] = currentShortcut;
     LOGD() << "apply sequence to command: " << currentShortcut.command << " new sequence: " << newSequence.toStdString();
 
     if (conflictShortcutIndex >= 0 && conflictShortcutIndex < m_items.size()) {
@@ -258,7 +271,7 @@ void ShortcutsModel::applySequenceToCurrentShortcut(const QString& newSequence, 
         }
         conflictItem.sequence = sequencesToNativeText(conflictShortcut.sequences);
 
-        m_modifiedShortcuts[conflictShortcut.command] = conflictShortcut;
+        m_modifiedShortcuts[{ conflictShortcut.command, conflictShortcut.scope }] = conflictShortcut;
         LOGD() << "clear sequence for command: " << conflictShortcut.command;
 
         notifyAboutShortcutChanged(index(conflictShortcutIndex));
@@ -275,7 +288,7 @@ void ShortcutsModel::clearSelectedShortcuts()
         Item& item = m_items[index.row()];
         item.shortcut.clear();
         item.sequence = "";
-        m_modifiedShortcuts[item.shortcut.command] = item.shortcut;
+        m_modifiedShortcuts[{ item.shortcut.command, item.shortcut.scope }] = item.shortcut;
         notifyAboutShortcutChanged(index);
     }
 
@@ -317,7 +330,7 @@ void ShortcutsModel::resetToDefaultSelectedShortcuts()
                     sc.clear();
                 }
 
-                m_modifiedShortcuts[sc.command] = sc;
+                m_modifiedShortcuts[{ sc.command, sc.scope }] = sc;
 
                 item.sequence = sequencesToNativeText(sc.sequences);
                 notifyAboutShortcutChanged(index(i));
@@ -329,14 +342,14 @@ void ShortcutsModel::resetToDefaultSelectedShortcuts()
         Item& item = m_items[index.row()];
         Shortcut& shortcut = item.shortcut;
 
-        const Shortcut& defaultCommandShortcut = commandShortcutsRegister()->defaultShortcut(shortcut.command);
+        const Shortcut& defaultCommandShortcut = commandShortcutsRegister()->defaultShortcut(shortcut.command, shortcut.scope);
         if (defaultCommandShortcut.isValid()) {
             shortcut = defaultCommandShortcut;
         } else {
             shortcut.sequences = {};
         }
 
-        m_modifiedShortcuts[shortcut.command] = shortcut;
+        m_modifiedShortcuts[{ shortcut.command, shortcut.scope }] = shortcut;
 
         item.sequence = sequencesToNativeText(shortcut.sequences);
 
@@ -363,10 +376,21 @@ QVariantList ShortcutsModel::presets() const
     };
 
     QVariantList result;
-    result << makePreset(std::string(), muse::qtrc("shortcuts", "Default"));
+    // FontDaw (shortcut work order v2, A2): the list from presetInfos(), so built-in presets show
+    // their titles and the base can be hidden; plain-name entries keep presetTitle()
+    for (const PresetInfo& info : commandShortcutsRegister()->presetInfos()) {
+        QString title;
+        if (info.id.empty()) {
+            title = muse::qtrc("shortcuts", "Default");
+        } else if (!info.title.isEmpty()) {
+            title = info.title.qTranslated();
+        } else {
+            title = presetTitle(info.id);
+        }
 
-    for (const std::string& name : commandShortcutsRegister()->availablePresets()) {
-        result << makePreset(name, presetTitle(name));
+        QVariantMap preset = makePreset(info.id, title);
+        preset["group"] = QString::fromStdString(info.group);
+        result << preset;
     }
 
     return result;
@@ -455,7 +479,7 @@ QVariant ShortcutsModel::shortcutToObject(const Item& item) const
 {
     QVariantMap obj;
     obj["title"] = item.title;
-    obj["sequence"] = item.sequence;
+    obj["sequence"] = QString::fromStdString(item.shortcut.sequencesAsString());
     obj["scope"] = QString::fromStdString(item.shortcut.scope);
     obj["autoRepeat"] = item.shortcut.autoRepeat;
 

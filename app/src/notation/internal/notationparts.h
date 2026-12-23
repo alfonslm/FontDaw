@@ -65,17 +65,16 @@ public:
     bool setVoiceVisible(const muse::ID& staffId, int voiceIndex, bool visible) override;
     void setStaffVisible(const muse::ID& staffId, bool visible) override;
     void setPartSharpFlat(const muse::ID& partId, const SharpFlat& sharpFlat) override;
-    void setInstrumentName(const InstrumentKey& instrumentKey, const QString& name) override;
-    void setInstrumentAbbreviature(const InstrumentKey& instrumentKey, const QString& abbreviature) override;
-    void setInstrumentGroupNameOptions(const std::vector<InstrumentKey>& instruments, bool useCustom, const QString& longName,
-                                       const QString& shortName) override;
+    void setInstrumentName(const InstrumentKey& instrumentKey, const muse::String& name) override;
+    void setInstrumentAbbreviature(const InstrumentKey& instrumentKey, const muse::String& abbreviature) override;
+    void setInstrumentGroupNameOptions(const std::vector<InstrumentKey>& instruments, bool useCustom, const muse::String& longName,
+                                       const muse::String& shortName) override;
     void setInstrumentNumber(const InstrumentKey& instrumentKey, int v) override;
     void setStaffType(const muse::ID& staffId, StaffTypeId type) override;
     void setStaffConfig(const muse::ID& staffId, const StaffConfig& config, engraving::Fraction tick = engraving::Fraction(0, 1)) override;
     void setSharedPartEnabled(const muse::ID& partId, bool enable) override;
 
-    void removeParts(const muse::IDList& partsIds) override;
-    void removeStaves(const muse::IDList& stavesIds) override;
+    void removeItems(const ItemsRemoval& removal) override;
 
     bool setPartsLayout(const PartsLayout& layout) override;
     void reorderStaves(const muse::IDList& staffIds) override;
@@ -94,11 +93,11 @@ public:
     muse::async::Notification systemObjectStavesChanged() const override;
 
     void addSystemObjects(const muse::IDList& stavesIds) override;
-    void removeSystemObjects(const muse::IDList& stavesIds) override;
 
     void toggleStaveSharing(bool on) override;
+    bool canShareStaves(const Part* part) const override;
     const SharedPart* movePartsToNewSharedPart(const muse::IDList& partIds) override;
-    void movePartsToSharedPart(const muse::IDList& partIds, const muse::ID& sharedPartId) override;
+    bool movePartsToSharedPart(const muse::IDList& partIds, const muse::ID& sharedPartId) override;
     void ungroupSharedPart(const muse::ID& sharedPartId) override;
 
     muse::async::Notification partsChanged() const override;

@@ -364,6 +364,27 @@ Measure* Selection::findMeasure() const
     return m;
 }
 
+// first or last measure base for given elements...
+static MeasureBase* measureBaseFromElements(const std::vector<EngravingItem*>& elements, bool first)
+{
+    MeasureBase* result = nullptr;
+    for (EngravingItem* el : elements) {
+        MeasureBase* mb = el->findMeasureBase();
+        if (mb && mb->isMeasure()) {
+            mb = toMeasure(mb)->coveringMMRestOrThis();
+        }
+        if (!mb) {
+            continue;
+        }
+        const bool isNewFirst = first && result && mb->isBefore(result);
+        const bool isNewLast = !first && result && mb->isAfter(result);
+        if (!result || isNewFirst || isNewLast) {
+            result = mb;
+        }
+    }
+    return result;
+}
+
 MeasureBase* Selection::startMeasureBase() const
 {
     EngravingItem* selectionElement = element();
@@ -373,6 +394,12 @@ MeasureBase* Selection::startMeasureBase() const
         }
         MeasureBase* mb = selectionElement->findMeasureBase();
         if (mb) {
+            return mb;
+        }
+    }
+
+    if (m_state == SelState::LIST) {
+        if (MeasureBase* mb = measureBaseFromElements(m_el, /*first*/ true)) {
             return mb;
         }
     }
@@ -401,6 +428,12 @@ MeasureBase* Selection::endMeasureBase() const
         }
         MeasureBase* mb = selectionElement->findMeasureBase();
         if (mb) {
+            return mb;
+        }
+    }
+
+    if (m_state == SelState::LIST) {
+        if (MeasureBase* mb = measureBaseFromElements(m_el, /*first*/ false)) {
             return mb;
         }
     }
@@ -887,8 +920,11 @@ void Selection::updateSelectedElements()
     const Fraction rangeStart = tickStart();
     const Fraction rangeEnd = tickEnd();
 
+    //! NOTE: A box-only range has no duration, so it shouldn't contain any spanners (even ones that span across it)...
+    const bool isBoxOnlyRange = m_startBox && m_endBox && rangeStart == rangeEnd;
+
     //! NOTE: Ties are NOT handled in here - these are note anchored and handled in appendChordRest...
-    for (auto i = m_score->spanner().begin(); i != m_score->spanner().end(); ++i) {
+    for (auto i = m_score->spanner().begin(); !isBoxOnlyRange && i != m_score->spanner().end(); ++i) {
         Spanner* sp = (*i).second;
         // ignore spanners belonging to other tracks
         if (sp->track() < startTrack || sp->track() >= endTrack) {
@@ -1194,6 +1230,7 @@ muse::ByteArray Selection::symbolListMimeData() const
     Fraction firstTick   = Fraction(0x7FFFFFFF, 1);
     Segment* seg         = 0;
     std::multimap<int64_t, MapData> map;
+    std::unordered_set<const EngravingItem*> added;
 
     // scan selection element list, inserting relevant elements in a tick-sorted map
     for (EngravingItem* e : m_el) {
@@ -1256,6 +1293,7 @@ muse::ByteArray Selection::symbolListMimeData() const
         case ElementType::TRILL_SEGMENT:
         case ElementType::LET_RING_SEGMENT:
         case ElementType::VIBRATO_SEGMENT:
+        case ElementType::BOXLINE_SEGMENT:
         case ElementType::PALM_MUTE_SEGMENT:
         case ElementType::WHAMMY_BAR_SEGMENT:
         case ElementType::RASGUEADO_SEGMENT:
@@ -1272,6 +1310,7 @@ muse::ByteArray Selection::symbolListMimeData() const
         case ElementType::TRILL:
         case ElementType::LET_RING:
         case ElementType::VIBRATO:
+        case ElementType::BOXLINE:
         case ElementType::PALM_MUTE:
         case ElementType::WHAMMY_BAR:
         case ElementType::RASGUEADO:
@@ -1284,6 +1323,11 @@ muse::ByteArray Selection::symbolListMimeData() const
         default:
             // Elements of other types are ignored. To allow copying them,
             // add support for them here and in `Score::pasteSymbols`.
+            continue;
+        }
+        // Several segments of the same spanner (e.g. after "Select similar") map to the
+        // same spanner: write it only once, or pasting creates overlapping copies.
+        if (!added.insert(e).second) {
             continue;
         }
         track_idx_t track = e->track();
@@ -1347,8 +1391,10 @@ muse::ByteArray Selection::symbolListMimeData() const
                 }
             }
         } else {
-            while (seg && iter->second.s != seg) {
-                seg = seg->nextCR(currTrack);
+            const Fraction symbolTick = iter->second.s->tick();
+            for (Segment* next = seg ? seg->nextCR(currTrack) : nullptr;
+                 next && next->tick() <= symbolTick; next = next->nextCR(currTrack)) {
+                seg = next;
                 numSegs++;
             }
         }

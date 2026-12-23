@@ -764,7 +764,22 @@ static Segment* annotationSegment(const ChordRest* chordRest)
     return chordRest->segment();
 }
 
-TextBase* Score::addText(TextStyleType type, EngravingItem* destinationElement)
+static void applyInitialPlacement(const TextBase* text, std::optional<PlacementV> placement)
+{
+    if (!placement.has_value()) {
+        return;
+    }
+    for (EngravingObject* linked : text->linkList()) {
+        if (linked != text && linked->score() == text->score()) {
+            continue;
+        }
+        if (linked->propertyDefault(Pid::PLACEMENT).value<PlacementV>() != placement.value()) {
+            linked->score()->undo(new ChangeProperty(linked, Pid::PLACEMENT, placement.value(), PropertyFlags::UNSTYLED));
+        }
+    }
+}
+
+TextBase* Score::addText(TextStyleType type, EngravingItem* destinationElement, std::optional<PlacementV> placement)
 {
     TextBase* textBox = nullptr;
 
@@ -867,6 +882,7 @@ TextBase* Score::addText(TextStyleType type, EngravingItem* destinationElement)
         textBox = Factory::createSticking(annotationSegment(chordRest));
         textBox->setTrack(chordRest->track());
         undoAddElement(textBox);
+        applyInitialPlacement(textBox, placement);
         break;
     }
     case TextStyleType::FINGERING:
@@ -887,6 +903,7 @@ TextBase* Score::addText(TextStyleType type, EngravingItem* destinationElement)
         textBox = Factory::createFingering(toNote(destinationElement), type);
         textBox->setTrack(destinationElement->track());
         undoAddElement(textBox);
+        applyInitialPlacement(textBox, placement);
         break;
     }
     case TextStyleType::HARMONY_A:
@@ -1595,6 +1612,7 @@ void Score::deleteItem(EngravingItem* el)
     case ElementType::HAIRPIN_SEGMENT:
     case ElementType::TRILL_SEGMENT:
     case ElementType::VIBRATO_SEGMENT:
+    case ElementType::BOXLINE_SEGMENT:
     case ElementType::TEXTLINE_SEGMENT:
     case ElementType::VOLTA_SEGMENT:
     case ElementType::SLUR_SEGMENT:
@@ -1740,6 +1758,10 @@ void Score::deleteItem(EngravingItem* el)
 
 void Score::deleteMeasures(MeasureBase* mbStart, MeasureBase* mbEnd, bool preserveTies, bool moveStaffTypeChanges)
 {
+    IF_ASSERT_FAILED(mbStart && mbEnd && mbStart->tick() <= mbEnd->tick()) {
+        return;
+    }
+
     select(0, SelectType::SINGLE, 0);
 
     if (mbEnd->isMeasure()) {
@@ -2034,6 +2056,7 @@ void Score::deleteOrShortenOutSpannersFromRange(const Fraction& t1, const Fracti
         ElementType::OTTAVA,
         ElementType::TRILL,
         ElementType::VIBRATO,
+        ElementType::BOXLINE
     };
 
     // undoRemoveElement and undoChangeProperty also handle linked elements, so we need
@@ -2691,20 +2714,10 @@ void Score::cmdCreateTuplet(ChordRest* ocr, Tuplet* tuplet)
     removeChordRest(ocr, false);
 
     ChordRest* cr;
-    if (ocr->isChord()) {
-        cr = Factory::createChord(this->dummy());
-        toChord(cr)->setStemDirection(toChord(ocr)->stemDirection());
-        for (Note* oldNote : toChord(ocr)->notes()) {
-            Note* note = Factory::createNote(toChord(cr));
-            note->setPitch(oldNote->pitch());
-            note->setTpc1(oldNote->tpc1());
-            note->setTpc2(oldNote->tpc2());
-            note->setString(oldNote->string());
-            note->setFret(oldNote->fret());
-            cr->add(note);
-        }
-    } else {
+    if (ocr->isMeasureRepeat()) {
         cr = Factory::createRest(this->dummy());
+    } else {
+        cr = toChordRest(ocr->clone());
     }
 
     int actualNotes = an.numerator() / an.denominator();
@@ -3161,6 +3174,13 @@ void Score::cmdTimeDelete()
     } else {
         startSegment = selection().startSegment();
         endSegment   = selection().endSegment();
+
+        // A box-only range has no time to delete...
+        const std::vector<MeasureBase*> measureBases = selection().measureBasesInSelection();
+        const bool containsMeasure = muse::contains_if(measureBases, [](const MeasureBase* mb) { return mb->isMeasure(); });
+        if (!measureBases.empty() && !containsMeasure) {
+            return;
+        }
     }
 
     if (!isMaster() && masterScore()) {
@@ -3236,6 +3256,10 @@ void Score::doTimeDelete(Segment* startSegment, Segment* endSegment)
         mbEnd = endSegment->prev(SegmentType::ChordRest) ? endSegment->measure() : endSegment->measure()->prevMeasure();
     } else {
         mbEnd = lastMeasure();
+    }
+
+    IF_ASSERT_FAILED(mbStart && mbEnd) {
+        return;
     }
 
     Fraction endTick = endSegment ? endSegment->tick() : mbEnd->endTick();
@@ -4323,6 +4347,7 @@ void Score::undoAddElement(EngravingItem* element, bool addToLinkedStaves, bool 
             && et != ElementType::OTTAVA
             && et != ElementType::TRILL
             && et != ElementType::VIBRATO
+            && et != ElementType::BOXLINE
             && et != ElementType::TEXTLINE
             && et != ElementType::PEDAL
             && et != ElementType::LET_RING
@@ -4395,6 +4420,7 @@ void Score::undoAddElement(EngravingItem* element, bool addToLinkedStaves, bool 
             ElementType::SLUR,
             ElementType::HAMMER_ON_PULL_OFF,
             ElementType::VIBRATO,
+            ElementType::BOXLINE,
             ElementType::TEXTLINE,
             ElementType::PEDAL,
             ElementType::LYRICS,
@@ -4614,6 +4640,7 @@ void Score::undoAddElement(EngravingItem* element, bool addToLinkedStaves, bool 
                    || element->isOttava()
                    || element->isTrill()
                    || element->isVibrato()
+                   || element->isBoxLine()
                    || element->isTextLine()
                    || element->isPedal()
                    || element->isLetRing()

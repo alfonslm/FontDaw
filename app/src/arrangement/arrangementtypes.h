@@ -157,6 +157,10 @@ struct AudioClip {
     Fade fadeOut;
     bool muted = false;
 
+    // FD-124: where the time-left mark sits when the clip runs past the end of the score: false
+    // above the staff (the default), true below it (saved as "timeLeftBelow"; S5's X flips it).
+    bool timeLeftBelow = false;
+
     // Beat matching (tier 1, FEATURES §4; README decision 2). 0 = not beat-matched: the clip
     // plays at its original speed. Otherwise the tempo the audio was played at; the engine
     // stretches it by projectTempo / sourceTempoBpm with the pitch unchanged. With a
