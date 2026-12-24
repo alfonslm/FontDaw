@@ -151,6 +151,8 @@ option(MUE_BUILD_POINTERTOOLS_MODULE "Build pointer tools module" ON)
 option(MUE_BUILD_POINTERTOOLS_QML "Build pointer tools QML" ${MUE_BUILD_POINTERTOOLS_MODULE})
 option(MUE_BUILD_POINTERTOOLS_TESTS "Build pointer tools tests" ${MUE_BUILD_POINTERTOOLS_MODULE})
 
+# FontDaw (0.1.3 step 0): scoped timers and the GUI-stall watchdog (src/fslayout/perf)
+option(MUE_BUILD_FONTDAW_PERF_TESTS "Build FontDaw perf tests" ON)
 # FontDaw: score repair on open, FD-240 (src/scorerepair)
 option(MUE_BUILD_SCOREREPAIR_MODULE "Build score repair module" ON)
 option(MUE_BUILD_SCOREREPAIR_TESTS "Build score repair tests" ${MUE_BUILD_SCOREREPAIR_MODULE})

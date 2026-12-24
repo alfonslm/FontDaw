@@ -2309,7 +2309,7 @@ static void readStaffContent(Score* score, XmlReader& e, ReadContext& ctx)
                 measure->setTimesig(ev.nominal());
 
                 readMeasure(measure, staff, e, ctx);
-                measure->checkMeasure(staff);
+                measure->checkMeasure(staff, true, /*reading*/ true); // FontDaw (FD-314 load-rest-over-note)
 
                 if (!measure->isMMRest()) {
                     score->measures()->append(measure);
@@ -2335,7 +2335,7 @@ static void readStaffContent(Score* score, XmlReader& e, ReadContext& ctx)
                 ctx.setTick(measure->tick());
 
                 readMeasure(measure, staff, e, ctx);
-                measure->checkMeasure(staff);
+                measure->checkMeasure(staff, true, /*reading*/ true); // FontDaw (FD-314 load-rest-over-note)
 
                 if (measure->isMMRest()) {
                     measure = ctx.lastMeasure()->nextMeasure();

@@ -53,8 +53,8 @@ const RingTable& mu::pointertools::severalNotesRingTable()
     static const RingTable table {
         { AddSlurCommand::id, IconCode::Code::NONE, false, NO_NAME },
         // hairpin wedges (work order B8, #220), not the "cresc."/"dim." text icons
-        { ADD_HAIRPIN_COMMAND, IconCode::Code::HAIRPIN, false, NO_NAME },
-        { ADD_HAIRPIN_REVERSE_COMMAND, IconCode::Code::HAIRPIN, true /*iconMirrored*/, NO_NAME },
+        { AddHairpinCrescendoCommand::id, IconCode::Code::HAIRPIN, false, NO_NAME },
+        { AddHairpinDiminuendoCommand::id, IconCode::Code::HAIRPIN, true /*iconMirrored*/, NO_NAME },
         { AddTripletCommand::id, IconCode::Code::NOTE_TUPLET, false, NO_NAME },
         { CopyCommand::id },
         { DeleteCommand::id },

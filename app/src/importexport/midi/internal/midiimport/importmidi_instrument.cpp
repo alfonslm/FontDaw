@@ -37,6 +37,7 @@
 #include "importmidi_inner.h"
 #include "importmidi_operations.h"
 
+#include "engraving/dom/fontdawaudiotemplate.h"
 #include "engraving/dom/drumset.h"
 #include "engraving/dom/instrtemplate.h"
 #include "engraving/dom/part.h"
@@ -365,7 +366,7 @@ static const InstrumentTemplate* findClosestInstrument(const GM1Program program,
 
     for (const InstrumentGroup* group: instrumentGroups) {
         for (const InstrumentTemplate* templ: group->instrumentTemplates) {
-            if (templ->staffGroup == StaffGroup::TAB) {
+            if (templ->staffGroup == StaffGroup::TAB || isAudioTrackTemplate(templ)) { // FontDaw: never a guess
                 continue;
             }
             if (isDrumTrack != templ->useDrumset) {
@@ -427,7 +428,7 @@ static std::vector<const InstrumentTemplate*> findInstrumentsForProgram(const MT
             if (prefInstr && templ->id == prefInstr->id) {
                 continue;
             }
-            if (templ->staffGroup == StaffGroup::TAB) {
+            if (templ->staffGroup == StaffGroup::TAB || isAudioTrackTemplate(templ)) { // FontDaw: never a guess
                 continue;
             }
             if (isDrumTrack != templ->useDrumset) {

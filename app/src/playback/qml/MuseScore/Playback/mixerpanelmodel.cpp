@@ -22,6 +22,10 @@
 
 #include "mixerpanelmodel.h"
 
+#include <set>
+
+#include "engraving/dom/fontdawaudiostaff.h"
+
 #include "async/notifylist.h"
 #include "defer.h"
 #include "log.h"
@@ -86,7 +90,15 @@ void MixerPanelModel::init()
     //! rebuild: isPlayAllowedChanged also fires on tab switches and part changes, and a needless
     //! rebuild closes pop-ups and drops focus.
     controller()->isPlayAllowedChanged().onReceive(this, [this](bool) {
-        if (m_rebuildAfterLoading.shouldRebuild(controller()->isPlaybackInited(), controller()->isLoaded())) {
+        const bool inited = controller()->isPlaybackInited();
+        const bool loaded = controller()->isLoaded();
+        if (inited && loaded) {
+            LOGI() << "FD-161 mixer: playback loaded; strips " << m_mixerChannelList.size()
+                   << ", instrument tracks " << controller()->instrumentTrackIdMap().size()
+                   << ", aux tracks " << controller()->auxTrackIdMap().size()
+                   << ", rebuild " << m_rebuildAfterLoading.shouldRebuild(inited, loaded);
+        }
+        if (m_rebuildAfterLoading.shouldRebuild(inited, loaded)) {
             reload();
         }
     });
@@ -177,9 +189,11 @@ void MixerPanelModel::reloadItems()
     };
 
     clear();
-    m_rebuildAfterLoading.rebuilt(); // FontDaw (FD-161)
+    // FontDaw (FD-161): a list built while the tracks load is rebuilt once they are all in
+    m_rebuildAfterLoading.rebuilt(!controller()->isPlaybackInited() || controller()->isLoaded());
 
     if (!controller()->isPlaybackInited()) {
+        LOGI() << "FD-161 mixer rebuilt: playback not set up, no strips";
         return;
     }
 
@@ -194,8 +208,31 @@ void MixerPanelModel::reloadItems()
         m_mixerChannelList.push_back(buildInstrumentChannelItem(search->second, instrumentTrackId, isPrimary));
     };
 
+    // FontDaw S2: an audio track's strip goes where its part is in the score; tracks without a part
+    // come after the instruments, below
+    std::vector<arrangement::IArrangementController::AudioTrack> audioTracks;
+    if (arrangementController()) {
+        audioTracks = arrangementController()->audioTracks();
+    }
+    auto audioTrackOf = [&audioTracks](const Part* part) -> const arrangement::IArrangementController::AudioTrack* {
+        for (const auto& t : audioTracks) {
+            if (t.key.partId == part->id() && t.key.instrumentId == engraving::FONTDAW_AUDIO_INSTRUMENT_ID) {
+                return &t;
+            }
+        }
+        return nullptr;
+    };
+    std::set<arrangement::ArrTrackId> placed;
+
     async::NotifyList<const Part*> partList = masterNotationParts()->partList();
     for (const Part* part : partList) {
+        if (engraving::isAudioPart(part)) {
+            if (const auto* audioTrack = audioTrackOf(part)) {
+                m_mixerChannelList.push_back(buildAudioChannelItem(audioTrack->engineTrackId, audioTrack->key));
+                placed.insert(audioTrack->id);
+            }
+            continue;
+        }
         std::string primaryInstrId = part->instrument()->id().toStdString();
 
         for (const InstrumentTrackId& instrumentTrackId : part->instrumentTrackIdList()) {
@@ -211,8 +248,8 @@ void MixerPanelModel::reloadItems()
 
     addInstrumentTrack(notationPlayback()->metronomeTrackId());
 
-    if (arrangementController()) {
-        for (const arrangement::IArrangementController::AudioTrack& audioTrack : arrangementController()->audioTracks()) {
+    for (const arrangement::IArrangementController::AudioTrack& audioTrack : audioTracks) {
+        if (!muse::contains(placed, audioTrack.id)) {
             m_mixerChannelList.push_back(buildAudioChannelItem(audioTrack.engineTrackId, audioTrack.key));
         }
     }
@@ -231,6 +268,12 @@ void MixerPanelModel::reloadItems()
 
     updateItemsPanelsOrder();
     setupConnections();
+
+    //! FontDaw (FD-161): the order of these events decides what the mixer shows; logged for a report
+    LOGI() << "FD-161 mixer rebuilt: strips " << m_mixerChannelList.size()
+           << ", instrument tracks " << instrumentTrackIdMap.size()
+           << ", aux tracks " << auxTrackIdMap.size()
+           << ", loaded " << controller()->isLoaded();
 }
 
 void MixerPanelModel::onTrackAdded(const TrackId& trackId)
@@ -240,6 +283,7 @@ void MixerPanelModel::onTrackAdded(const TrackId& trackId)
     //! FontDaw (FD-161): a list built before playback was set up has no master strip; inserting into it
     //! goes wrong. Build the whole list again instead.
     if (!m_masterChannelItem) {
+        LOGI() << "FD-161 mixer: track " << trackId << " added, no master strip: rebuild";
         reload();
         return;
     }
@@ -247,6 +291,7 @@ void MixerPanelModel::onTrackAdded(const TrackId& trackId)
     //! FontDaw (FD-161): already shown, e.g. by the rebuild when loading completes, which runs just
     //! before the last track's trackAdded
     if (findChannelItem(trackId)) {
+        LOGI() << "FD-161 mixer: track " << trackId << " added, already shown";
         return;
     }
 
@@ -261,10 +306,13 @@ void MixerPanelModel::onTrackAdded(const TrackId& trackId)
         bool isPrimary = part ? part->instrument()->id() == instrumentTrackId.instrumentId : true;
         int index = resolveInsertIndex(instrumentTrackId);
         if (index == INVALID_INDEX) { // FontDaw (FD-161): already there or not found: never insert at -1
+            LOGI() << "FD-161 mixer: track " << trackId << " added, no place for its strip: rebuild";
             reload();
             return;
         }
 
+        LOGI() << "FD-161 mixer: track " << trackId << " added, strip inserted at " << index
+               << ", loaded " << controller()->isLoaded();
         MixerChannelItem* item = buildInstrumentChannelItem(trackId, instrumentTrackId, isPrimary);
         addItem(item, index);
         m_rebuildAfterLoading.stripInserted(controller()->isLoaded()); // FontDaw (FD-161)
@@ -279,10 +327,14 @@ void MixerPanelModel::onTrackAdded(const TrackId& trackId)
 
     if (auxIt != auxTracks.end()) {
         if (configuration()->isAuxChannelVisible(auxIt->first)) {
+            LOGI() << "FD-161 mixer: aux track " << trackId << " added, strip inserted before the master";
             addItem(buildAuxChannelItem(auxIt->first, trackId), masterChannelIndex()); // FontDaw (FD-161): before the master
             m_rebuildAfterLoading.stripInserted(controller()->isLoaded()); // FontDaw (FD-161)
         }
+        return;
     }
+
+    LOGI() << "FD-161 mixer: track " << trackId << " added, not in the controller's track maps: ignored";
 }
 
 void MixerPanelModel::addItem(MixerChannelItem* item, int index)
@@ -496,9 +548,13 @@ int MixerPanelModel::resolveInsertIndex(const engraving::InstrumentTrackId& newI
     strips.reserve(m_mixerChannelList.size());
     for (const MixerChannelItem* item : m_mixerChannelList) {
         const MixerChannelItem::Type type = item->type();
+        // FontDaw S2: an audio track's strip with a part sits among the instruments, keyed by its part
+        const bool isPartAudio = type == MixerChannelItem::Type::Audio
+                                 && item->instrumentTrackId().instrumentId == engraving::FONTDAW_AUDIO_INSTRUMENT_ID;
         const bool isScoreTrack = type == MixerChannelItem::Type::PrimaryInstrument
                                   || type == MixerChannelItem::Type::SecondaryInstrument
-                                  || type == MixerChannelItem::Type::Metronome;
+                                  || type == MixerChannelItem::Type::Metronome
+                                  || isPartAudio;
         strips.push_back({ isScoreTrack ? kindOf(item->instrumentTrackId()) : MixerStripRef::Kind::Other, item->instrumentTrackId() });
     }
 

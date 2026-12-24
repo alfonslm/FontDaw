@@ -572,14 +572,15 @@ std::shared_ptr<MuseScoreCmdOptions> CommandLineParser::options() const
 
 void CommandLineParser::printLongVersion() const
 {
-    // FontDaw: version shown as "n.n.n:build" (Batch 1 A1); the revision is the git commit.
-    String version = BaseApplication::appVersion().toString();
+    // FontDaw: version shown as "n.n.n-label:build" (Batch 1 A1, FD-241), as in About; the revision is
+    // the git commit.
+    String version = BaseApplication::appFullVersion().toString();
     const String build = BaseApplication::appBuild();
     if (!build.isEmpty()) {
         version += u":" + build;
     }
     if (BaseApplication::appUnstable()) {
-        printf("FontDaw\nUnstable Prerelease for Version %s; Revision %s\n",
+        printf("FontDaw\nUnstable prerelease %s; Revision %s\n", // FontDaw (FD-241): as in About
                version.toStdString().c_str(), BaseApplication::appRevision().toStdString().c_str());
     } else {
         printf("FontDaw; Version %s; Revision %s\n",

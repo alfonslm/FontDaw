@@ -21,6 +21,7 @@ set(MODULE_TEST appshell_test)
 
 set(MODULE_TEST_SRC
     ${CMAKE_CURRENT_LIST_DIR}/appicontypestests.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/fontdawshortcutscfgtests.cpp
     ${CMAKE_CURRENT_LIST_DIR}/fontdawshortcutsdefaulttests.cpp
     ${CMAKE_CURRENT_LIST_DIR}/fontdawtabcommandmenutests.cpp
     ${CMAKE_CURRENT_LIST_DIR}/fontdawsettingscarryovertests.cpp # FontDaw (FD-241)
@@ -29,10 +30,17 @@ set(MODULE_TEST_SRC
 
 set(MODULE_TEST_INCLUDE
     ${CMAKE_CURRENT_LIST_DIR}/../..
+    ${MUSE_FRAMEWORK_SRC_PATH} # FontDaw (FD-179): fontdawpresets.h's own includes
 )
 
 set(MODULE_TEST_LINK
     Qt::Core
+    muse::shortcuts # FontDaw (FD-179): fontdawshortcutscfgtests.cpp
+)
+
+# FontDaw (FD-179): the real shortcuts.cfg, read from the source tree
+set(MODULE_TEST_DEF
+    FONTDAW_SHORTCUTS_CFG="${PROJECT_SOURCE_DIR}/src/app/configs/shortcuts.cfg"
 )
 
 set(MODULE_TEST_DATA_ROOT ${CMAKE_CURRENT_LIST_DIR})

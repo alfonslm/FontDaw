@@ -21,8 +21,6 @@
  */
 #include "notationselection.h"
 
-#include <QMimeData>
-
 #include "engraving/dom/score.h"
 #include "engraving/dom/segment.h"
 #include "engraving/dom/measure.h"
@@ -91,17 +89,9 @@ muse::ByteArray NotationSelection::mimeData() const
     return score()->selection().mimeData();
 }
 
-QMimeData* NotationSelection::qMimeData() const
+muse::String NotationSelection::mimeType() const
 {
-    QString mimeType = score()->selection().mimeType();
-    if (mimeType.isEmpty()) {
-        return nullptr;
-    }
-
-    QMimeData* mimeData = new QMimeData();
-    mimeData->setData(mimeType, score()->selection().mimeData().toQByteArray());
-
-    return mimeData;
+    return score()->selection().mimeType();
 }
 
 EngravingItem* NotationSelection::element() const
@@ -397,7 +387,8 @@ void NotationSelection::expandSelection(SelectionTarget target)
     }
 }
 
-muse::Ret NotationSelection::select(const std::vector<EngravingItem*>& elements, SelectType type, staff_idx_t staffIndex)
+muse::Ret NotationSelection::select(const std::vector<EngravingItem*>& elements, SelectType type, staff_idx_t staffIndex,
+                                    engraving::KeyboardModifiers modifiers)
 {
     TRACEFUNC;
 
@@ -414,7 +405,7 @@ muse::Ret NotationSelection::select(const std::vector<EngravingItem*>& elements,
     const Box* oldStartBox = selection.startBox();
     const Box* oldEndBox = selection.endBox();
 
-    doSelect(elements, type, staffIndex);
+    doSelect(elements, type, staffIndex, modifiers);
 
     bool rangeChanged = false;
     if (selection.isRange()) {
@@ -433,11 +424,12 @@ muse::Ret NotationSelection::select(const std::vector<EngravingItem*>& elements,
     return make_ret(Ret::Code::Ok);
 }
 
-void NotationSelection::doSelect(const std::vector<EngravingItem*>& elements, SelectType type, staff_idx_t staffIndex)
+void NotationSelection::doSelect(const std::vector<EngravingItem*>& elements, SelectType type, staff_idx_t staffIndex,
+                                 engraving::KeyboardModifiers modifiers)
 {
     TRACEFUNC;
 
-    if (elements.size() == 1 && type == SelectType::ADD && QGuiApplication::keyboardModifiers() == Qt::KeyboardModifier::ControlModifier) {
+    if (elements.size() == 1 && type == SelectType::ADD && modifiers == engraving::ControlModifier) {
         if (score()->selection().isRange()) {
             score()->selection().setState(mu::engraving::SelState::LIST);
             score()->setUpdateAll();
@@ -566,23 +558,23 @@ void NotationSelection::moveSelection(MoveDirection d, MoveSelectionType type)
 
     auto typeToString = [](MoveSelectionType type) {
         switch (type) {
-        case MoveSelectionType::Undefined: return QString();
-        case MoveSelectionType::EngravingItem:   return QString();
-        case MoveSelectionType::Chord:     return QString("chord");
-        case MoveSelectionType::Measure:   return QString("measure");
-        case MoveSelectionType::Track:     return QString("track");
-        case MoveSelectionType::Frame:     return QString("frame");
-        case MoveSelectionType::System:    return QString("system");
-        case MoveSelectionType::String:   return QString();
+        case MoveSelectionType::Undefined: return String();
+        case MoveSelectionType::EngravingItem:   return String();
+        case MoveSelectionType::Chord:     return String(u"chord");
+        case MoveSelectionType::Measure:   return String(u"measure");
+        case MoveSelectionType::Track:     return String(u"track");
+        case MoveSelectionType::Frame:     return String(u"frame");
+        case MoveSelectionType::System:    return String(u"system");
+        case MoveSelectionType::String:   return String();
         }
-        return QString();
+        return String();
     };
 
-    QString cmd;
+    String cmd;
     if (MoveDirection::Left == d) {
-        cmd = "prev-";
+        cmd = u"prev-";
     } else if (MoveDirection::Right == d) {
-        cmd = "next-";
+        cmd = u"next-";
     }
 
     cmd += typeToString(type);

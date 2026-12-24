@@ -32,10 +32,6 @@ public:
     OggWriter(const muse::modularity::ContextPtr& iocCtx)
         : AbstractAudioWriter(iocCtx) {}
 
-    muse::Ret write(notation::INotationPtr notation, muse::io::IODevice& dstDevice, const Options& options = Options()) override;
-
-protected:
-    //! NOTE See AbstractAudioWriter::soundTrackFormat()
     muse::audio::SoundTrackFormat soundTrackFormat() const override;
 };
 }

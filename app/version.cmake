@@ -25,10 +25,13 @@ set(MUSE_APP_NAME_MACHINE_READABLE "FontDaw")
 # "<major>.<minor>.<patch>:<build number>", e.g. 0.1.0:261115160.
 set(MUSE_APP_VERSION_MAJOR "0")
 set(MUSE_APP_VERSION_MINOR "1")
-set(MUSE_APP_VERSION_PATCH "2")
+set(MUSE_APP_VERSION_PATCH "3")
 set(MUSE_APP_VERSION_MAJ_MIN "${MUSE_APP_VERSION_MAJOR}.${MUSE_APP_VERSION_MINOR}")
 set(MUSE_APP_VERSION "${MUSE_APP_VERSION_MAJ_MIN}.${MUSE_APP_VERSION_PATCH}")
 
+# FontDaw (FD-241): what the build is for, least to most reliable: Nightly, Dev, RC<n>, Stable
+# (docs/fontdaw/RELEASES.md). main is "Dev"; a release candidate's test build and the stable
+# version PR change it. Not saved in files (programVersion has no label).
 set(MUSE_APP_VERSION_LABEL "")
 
 if (NOT CMAKE_BUILD_NUMBER)

@@ -126,8 +126,8 @@ protected:
         m_register->add(AddSlurCommand::id, "Slur", IconCode::Code::NOTE_SLUR);
         m_register->add(FlipCommand::id, "Flip direction", IconCode::Code::NOTE_FLIP);
         m_register->add(DeleteCommand::id, "De&lete", IconCode::Code::DELETE_TANK);
-        m_register->add(ADD_HAIRPIN_COMMAND, "&Crescendo", IconCode::Code::NONE);
-        m_register->add(ADD_HAIRPIN_REVERSE_COMMAND, "&Diminuendo", IconCode::Code::NONE);
+        m_register->add(AddHairpinCrescendoCommand::id, "&Crescendo", IconCode::Code::NONE);
+        m_register->add(AddHairpinDiminuendoCommand::id, "&Diminuendo", IconCode::Code::NONE);
         m_register->add(AddTripletCommand::id, "Triplet", IconCode::Code::NONE);
         m_register->add(CopyCommand::id, "&Copy", IconCode::Code::COPY);
 
@@ -188,7 +188,7 @@ TEST_F(PointerTools_RingMenuProviderTests, SeveralNotesUseTheOverrideIcons)
 
     EXPECT_EQ(ring.accessibleName, String(u"Actions for notes"));
     const std::vector<Command> expected {
-        AddSlurCommand::id, ADD_HAIRPIN_COMMAND, ADD_HAIRPIN_REVERSE_COMMAND, AddTripletCommand::id, CopyCommand::id, DeleteCommand::id
+        AddSlurCommand::id, AddHairpinCrescendoCommand::id, AddHairpinDiminuendoCommand::id, AddTripletCommand::id, CopyCommand::id, DeleteCommand::id
     };
     EXPECT_EQ(commandsOf(ring), expected);
     ASSERT_EQ(ring.ringSlots.size(), 7u);

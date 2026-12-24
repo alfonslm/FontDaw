@@ -522,6 +522,13 @@ void LyricsLayout::computeVerticalPositions(System* system, LayoutContext& ctx)
     }
 }
 
+// TODO(FontDaw update window 4.4, docs/fontdaw/design/fsharp-rewrite/11-update-window.md): collectLyricsVerses, setDefaultPositions, checkCollisionsWithStaffElements and addToSkyline
+// run for every lyric of the staff over the whole system. Three things here are system-wide and the cache must keep
+// them exactly: the default positions depend on the highest verse number above the staff anywhere in the system; a
+// verse's offset is a running maximum over the verses inside it (moveThisVerseAndOuterOnes); and collisions are
+// measured against the skyline as it stands when lyrics are laid out. In a Window run a bar reports these per verse
+// (BarCache::LyricsBar), the system's values are folds, and lyrics of other bars move by the change
+// (ChangedArea::lyricsLineMoved) instead of being placed again.
 void LyricsLayout::computeVerticalPositions(staff_idx_t staffIdx, System* system, LayoutContext& ctx)
 {
     LyricsVersesMap lyricsVersesAbove;

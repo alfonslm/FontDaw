@@ -119,6 +119,7 @@ private:
     bool addAudioParts(const std::vector<ArrTrackId>& ids, const muse::TranslatableString& actionName);
     //! One part, inside an open edit. False when the score has no measures.
     bool addAudioPartFor(engraving::Score* score, ArrTrackId id);
+    void addMissingTracks();
     void addMissingAudioParts();
 
     //! The key a track's mixer settings and solo/mute state are kept under (Batch 2 S1).

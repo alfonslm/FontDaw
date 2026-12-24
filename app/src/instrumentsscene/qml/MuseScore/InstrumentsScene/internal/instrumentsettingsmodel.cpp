@@ -22,6 +22,8 @@
 
 #include "instrumentsettingsmodel.h"
 
+#include "engraving/dom/fontdawaudiostaff.h"
+
 #include "engraving/types/types.h"
 
 #include "notation/imasternotation.h"
@@ -61,6 +63,7 @@ void InstrumentSettingsModel::load(const QVariant& instrument)
     m_hideWhenEmpty = static_cast<int>(part->hideWhenEmpty());
     m_hideStavesWhenIndividuallyEmpty = part->hideStavesWhenIndividuallyEmpty();
     m_hasMultipleStaves = part->nstaves() > 1;
+    m_isAudioPart = mu::engraving::isAudioPart(part);
 
     context()->currentNotationChanged().onNotify(this, [this]() {
         emit isMainScoreChanged();
@@ -70,6 +73,11 @@ void InstrumentSettingsModel::load(const QVariant& instrument)
     emit hideWhenEmptyChanged();
     emit hideStavesWhenIndividuallyEmptyChanged();
     emit hasMultipleStavesChanged();
+}
+
+bool InstrumentSettingsModel::isAudioPart() const
+{
+    return m_isAudioPart;
 }
 
 QString InstrumentSettingsModel::instrumentName() const
@@ -114,7 +122,7 @@ void InstrumentSettingsModel::setInstrumentName(const QString& name)
     }
 
     m_instrumentName = name;
-    notationParts()->setInstrumentName(m_instrumentKey, name);
+    notationParts()->setInstrumentName(m_instrumentKey, muse::String::fromQString(name));
 }
 
 void InstrumentSettingsModel::setAbbreviature(const QString& abbreviature)
@@ -124,7 +132,7 @@ void InstrumentSettingsModel::setAbbreviature(const QString& abbreviature)
     }
 
     m_instrumentAbbreviature = abbreviature;
-    notationParts()->setInstrumentAbbreviature(m_instrumentKey, abbreviature);
+    notationParts()->setInstrumentAbbreviature(m_instrumentKey, muse::String::fromQString(abbreviature));
 }
 
 void InstrumentSettingsModel::setNumber(int v)

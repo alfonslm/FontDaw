@@ -296,6 +296,11 @@ mu::engraving::UndoStack* NotationUndoStack::undoStack() const
     return score() ? score()->masterScore()->undoStack() : nullptr;
 }
 
+// TODO(FontDaw update window 4.1, docs/fontdaw/design/fsharp-rewrite/11-update-window.md): THE REPAINT'S PATH. The view repaints from this notification
+// (commit, undo, redo) and from NotationInteraction::apply; both send an empty rect, which the view takes as "the
+// whole view". For a score whose layouts since the last notification were all Window runs, the rect sent is the
+// pending changed area, TAKEN AND CLEARED here (UpdateWindow::takeChangedArea: a union over those layouts); if any
+// of them was another tier, or the area is unknown, the empty rect is sent as today.
 void NotationUndoStack::notifyAboutNotationChanged()
 {
     m_notationChanged.send(muse::RectF());

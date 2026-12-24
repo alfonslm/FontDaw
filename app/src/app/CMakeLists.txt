@@ -98,6 +98,8 @@ set(LINK_LIB
     ${QT_LIBRARIES}
     muse::global
     muse::draw
+    fontdaw_perf # FontDaw (0.1.3 step 0)
+    fontdaw_perf_watchdog # FontDaw (0.1.3 step 0)
     )
 
 macro(add_to_link_if_exists lib)

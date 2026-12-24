@@ -119,7 +119,7 @@ Ret ConverterController::writeNotationToFile(INotationWriterPtr writer, INotatio
         return make_ret(Err::OutFileFailedOpen);
     }
 
-    ret = writer->write(notation, outFile, options);
+    ret = writer->writeSync(notation, outFile, options);
     outFile.close();
 
     //! FontDaw: the converter never asks; an audio export whose mix went above full scale is logged
@@ -577,7 +577,7 @@ Ret ConverterController::convertScorePartsToPdf(INotationWriterPtr writer, IMast
     };
 
     for (const IExcerptNotationPtr& e : masterNotation->excerpts()) {
-        QString partName = e->notation()->name();
+        QString partName = e->notation()->name().toQString();
         QString baseName = QString::fromStdString(io::completeBasename(out).toStdString());
         muse::io::path_t partOut = io::dirpath(out) + "/" + baseName.replace("*", partName).toStdString() + ".pdf";
 
@@ -596,7 +596,7 @@ Ret ConverterController::convertScorePartsToPngs(INotationWriterPtr writer, mu::
     TRACEFUNC;
 
     for (const IExcerptNotationPtr& e : masterNotation->excerpts()) {
-        QString partName = e->notation()->name();
+        QString partName = e->notation()->name().toQString();
         QString baseName = QString::fromStdString(io::completeBasename(out).toStdString());
         muse::io::path_t pngFilePath = io::dirpath(out) + "/" + baseName.replace("*", partName).toStdString() + ".png";
         Ret ret = convertPageByPage(writer, e->notation(), pngFilePath);
@@ -618,7 +618,7 @@ Ret ConverterController::convertScorePartsToMp3(INotationWriterPtr writer, IMast
     };
 
     for (const IExcerptNotationPtr& e : masterNotation->excerpts()) {
-        QString partName = e->notation()->name();
+        QString partName = e->notation()->name().toQString();
         QString baseName = QString::fromStdString(io::completeBasename(out).toStdString());
         muse::io::path_t partOut = io::dirpath(out) + "/" + baseName.replace("*", partName).toStdString() + ".mp3";
 

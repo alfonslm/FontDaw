@@ -29,7 +29,7 @@
 #include "async/asyncable.h"
 #include "modularity/ioc.h"
 #include "interactive/iinteractive.h"
-#include "notationscene/iselectinstrumentscenario.h"
+#include "notation/iselectinstrumentscenario.h"
 
 namespace mu::instrumentsscene {
 class PartTreeItem : public AbstractLayoutPanelTreeItem, public muse::Contextable, public muse::async::Asyncable
@@ -42,6 +42,9 @@ class PartTreeItem : public AbstractLayoutPanelTreeItem, public muse::Contextabl
     QML_ELEMENT;
     QML_UNCREATABLE("Must be created in C++ only")
 
+    // FontDaw S2: the row of an audio track (shows the waveform symbol, nothing to expand)
+    Q_PROPERTY(bool isAudio READ isAudio CONSTANT)
+
 public:
     muse::ContextInject<notation::ISelectInstrumentsScenario> selectInstrumentsScenario { this };
     muse::ContextInject<muse::IInteractive> interactive { this };
@@ -52,19 +55,28 @@ public:
     virtual void init(const notation::Part* masterPart);
 
     const notation::Part* part() const;
+    bool existsInScore() const;
+    bool isAudio() const { return m_isAudio; }
 
     LayoutPanelItemType::SharedGroupRole sharedGroupRole() const;
     PartTreeItem* sharedGroupHeader() const;
     void setSharedGroup(LayoutPanelItemType::SharedGroupRole role, PartTreeItem* header);
 
-    void moveChildren(int sourceRow, int count, AbstractLayoutPanelTreeItem* destinationParent, int destinationRow,
-                      bool updateNotation) override;
+    void applyChildrenOrderToScore() override;
 
-    void applyToScore() override;
+    bool needsRemovalConfirmation() const override;
+    void removeChildrenFromScore(const QList<AbstractLayoutPanelTreeItem*>& children) override;
 
-    void removeChildren(int row, int count, bool deleteChild) override;
+    bool canAcceptDrop(const AbstractLayoutPanelTreeItem* dragged, LayoutPanelItemType::DropPosition position) const override;
 
-    Q_INVOKABLE bool canAcceptDrop(const QVariant& item) const override;
+    AbstractLayoutPanelTreeItem* dropTarget(const AbstractLayoutPanelTreeItem* dragged,
+                                            LayoutPanelItemType::DropPosition position) const override;
+
+    std::optional<RowMove> resolveMove(int firstRow, int lastRow, int targetRow, bool isDrag) const override;
+
+    bool isSelectedInScore(const std::vector<mu::engraving::EngravingItem*>& selection) const override;
+
+    bool isHiddenByCollapse() const override;
 
     Q_INVOKABLE QString instrumentId() const;
     Q_INVOKABLE void replaceInstrument();
@@ -79,6 +91,10 @@ protected:
     void updateVisibility();
 
 private:
+    bool isCombinedOntoSharedStaves(const notation::Part* part) const;
+
+    PartTreeItem* groupToJoin(const AbstractLayoutPanelTreeItem* dragged) const;
+
     void createAndAddPart(const muse::ID& masterPartId);
 
     size_t resolveNewPartIndex(const muse::ID& partId) const;
@@ -86,6 +102,7 @@ private:
     const notation::Part* m_part = nullptr;
     bool m_ignoreVisibilityChange = true;
     bool m_partExists = false;
+    bool m_isAudio = false;
     LayoutPanelItemType::SharedGroupRole m_sharedGroupRole = LayoutPanelItemType::NOT_IN_GROUP;
     QPointer<PartTreeItem> m_sharedGroupHeader;
 };

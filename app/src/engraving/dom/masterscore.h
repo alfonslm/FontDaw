@@ -188,6 +188,7 @@ public:
     MasterScore* unrollRepeats();
 
     MeasureBase* insertMeasure(MeasureBase* beforeMeasure = nullptr, const InsertMeasureOptions& options = InsertMeasureOptions());
+    void fillEmptyVoiceOneOfParts(const Fraction& startTick, const Fraction& endTick); // FontDaw (FD-328 added-bar-part-voice)
 
     IFileInfoProviderPtr fileInfo() const;
     void setFileInfoProvider(IFileInfoProviderPtr fileInfoProvider);

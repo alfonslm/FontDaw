@@ -39,6 +39,8 @@
 #include "editing/transaction/undoablecommand.h"
 
 #include "defer.h"
+#include "fslayout/perf/layouttimers.h" // FontDaw (0.1.3 step 0)
+
 #include "log.h"
 
 using namespace mu;
@@ -139,6 +141,7 @@ void PlaybackModel::reload()
     }
 
     TRACEFUNC;
+    FD_PERF_TIMER(perfReload, "playback.reload"); // FontDaw (0.1.3 step 0)
 
     const int trackFrom = 0;
     const size_t trackTo = m_score->ntracks();
@@ -421,6 +424,10 @@ muse::async::Channel<InstrumentTrackId> PlaybackModel::trackRemoved() const
 void PlaybackModel::update(const int tickFrom, const int tickTo, const track_idx_t trackFrom, const track_idx_t trackTo,
                            ChangedTrackIdSet* trackChanges)
 {
+    FD_PERF_TIMER(perfRebuild, "playback.rebuild"); // FontDaw (0.1.3 step 0)
+    // TODO(FontDaw 0.1.3 step 6, docs/fontdaw/design/fsharp-rewrite/10-architecture.md; FD-247): editing during
+    // playback is a requirement. Step 6 reports this rebuild per edit while playing (A10), apart from layout,
+    // apply and paint; it stays C++ on the GUI thread, and FD-247 holds what to do if it is the stall that remains.
     m_score->masterScore()->setExpandRepeats(m_expandRepeats);
     updateSetupData();
     updateContext(trackFrom, trackTo, tickFrom, tickTo);

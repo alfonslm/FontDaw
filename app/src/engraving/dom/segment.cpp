@@ -20,6 +20,7 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
+#include "engraving/infrastructure/layoutwritetrap.h" // FontDaw (0.1.3 step 0)
 #include "segment.h"
 
 #include <climits>
@@ -682,6 +683,7 @@ void Segment::checkElement(EngravingItem* el, track_idx_t track)
 
 void Segment::add(EngravingItem* el)
 {
+    FD_LAYOUT_TRAP_STRUCTURAL("add", "Segment", el); // FontDaw (0.1.3 step 0)
 //      LOGD("%p segment %s add(%d, %d, %s)", this, subTypeName(), tick(), el->track(), el->typeName());
 
     if (el->ownershipParent() != this) {
@@ -871,6 +873,7 @@ void Segment::add(EngravingItem* el)
 
 void Segment::remove(EngravingItem* el)
 {
+    FD_LAYOUT_TRAP_STRUCTURAL("remove", "Segment", el); // FontDaw (0.1.3 step 0)
 // LOGD("%p Segment::remove %s %p", this, el->typeName(), el);
 
     track_idx_t track = el->track();
@@ -1922,12 +1925,9 @@ Spanner* Segment::firstSpanner(staff_idx_t activeStaff) const
                 continue;
             }
 
-            EngravingItem* e = s->startElement();
-            if (!e) {
-                continue;
-            }
             if (s->startSegment() == this) {
-                if (e->staffIdx() == activeStaff || (e->isMeasure() && activeStaff == 0)) {
+                EngravingItem* e = s->startElement();
+                if (s->staffIdx() == activeStaff || (e && e->isMeasure() && activeStaff == 0)) {
                     return s;
                 }
             }
@@ -1951,12 +1951,9 @@ Spanner* Segment::lastSpanner(staff_idx_t activeStaff) const
                 continue;
             }
 
-            EngravingItem* e = s->startElement();
-            if (!e) {
-                continue;
-            }
             if (s->startSegment() == this) {
-                if (e->staffIdx() == activeStaff || (e->isMeasure() && activeStaff == 0)) {
+                EngravingItem* e = s->startElement();
+                if (s->staffIdx() == activeStaff || (e && e->isMeasure() && activeStaff == 0)) {
                     return s;
                 }
             }

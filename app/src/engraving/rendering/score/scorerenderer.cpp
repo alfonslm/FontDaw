@@ -48,6 +48,8 @@ using namespace mu::engraving::rendering::score;
 
 void ScoreRenderer::layoutScore(Score* score, const Fraction& st, const Fraction& et) const
 {
+    // TODO(FontDaw 0.1.3 step 6, docs/fontdaw/design/fsharp-rewrite/06-steps.md): line view goes to the F# engine (FsLayoutEngine)
+    // unless "Classic layout" is on; page view follows in step 8.
     ScoreLayout::layoutRange(score, st, et);
 }
 

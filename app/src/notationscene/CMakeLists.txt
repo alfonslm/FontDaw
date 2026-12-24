@@ -25,12 +25,19 @@ target_sources(notationscene PRIVATE
     notationscenemodule.h
 
     inotationsceneconfiguration.h
-    iselectinstrumentscenario.h
 
     internal/notationsceneconfiguration.cpp
     internal/notationsceneconfiguration.h
     internal/midiinputoutputcontroller.cpp
     internal/midiinputoutputcontroller.h
+    internal/notationsceneactioncontroller.cpp
+    internal/notationsceneactioncontroller.h
+    internal/qt/qtclipboard.cpp
+    internal/qt/qtclipboard.h
+    internal/qt/qtconvert.h
+    internal/notationviewconfiguration.cpp
+    internal/notationviewconfiguration.h
+    internal/wallpaperloader.h
 
     utilities/engravingitempreviewpainter.cpp
     utilities/engravingitempreviewpainter.h
@@ -42,6 +49,7 @@ add_subdirectory(widgets)
 
 target_link_libraries(notationscene PRIVATE
     notation
+    fontdaw_perf # FontDaw (0.1.3 step 0)
     muse::ui
     Qt::Quick
     Qt::Widgets

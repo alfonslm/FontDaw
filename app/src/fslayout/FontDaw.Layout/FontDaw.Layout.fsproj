@@ -1,0 +1,55 @@
+<!--
+  SPDX-License-Identifier: GPL-3.0-only
+  FontDaw - Copyright (C) 2026 FontDaw contributors
+
+  DRAFT - NOT BUILT YET (0.1.3; docs/fontdaw/design/fsharp-rewrite/07-build-and-packaging.md).
+  FontDaw's layout library: F#, published with NativeAOT as a shared library (libfontdawlayout).
+  Built by src/fslayout/CMakeLists.txt from step 1 on (dotnet publish -r <rid>); not before.
+  The .fsi files declare each module; their .fs implementations are added in the step each
+  file names, together with their Compile entries below.
+-->
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <AssemblyName>fontdawlayout</AssemblyName>
+    <RootNamespace>FontDaw.Layout</RootNamespace>
+
+    <!-- NativeAOT shared library: the only kind Microsoft supports (07). -->
+    <PublishAot>true</PublishAot>
+    <NativeLib>Shared</NativeLib>
+    <StripSymbols>true</StripSymbols>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <UseSystemResourceKeys>true</UseSystemResourceKeys>
+
+    <!-- GC (04-threading.md): workstation, concurrent. ConserveMemory is left at its default until
+         step 1 and 3 measure what it costs (Fable check S6). -->
+    <ServerGarbageCollector>false</ServerGarbageCollector>
+    <ConcurrentGarbageCollection>true</ConcurrentGarbageCollection>
+
+    <!-- FontDaw's own code: AOT and trim warnings are errors (FSharp.Core's are listed in step 1). -->
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <IsAotCompatible>true</IsAotCompatible>
+
+    <!-- Pinned packages on every build, not only in CI: no FSharp.Core update unasked (07). A
+         package update is made on purpose with `dotnet restore --force-evaluate` in its own PR. -->
+    <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
+    <RestoreLockedMode>true</RestoreLockedMode>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- One heap for every open score's model, caches and results together; 1 GiB to start,
+         set from step 3's measurements of several large scores open at once. -->
+    <RuntimeHostConfigurationOption Include="System.GC.HeapHardLimit" Value="1073741824" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Compile Include="Model.fs" />
+    <Compile Include="Result.fs" />
+    <Compile Include="LayoutModel.fsi" />       <!-- + LayoutModel.fs, step 3 -->
+    <Compile Include="HorizontalSpacing.fsi" /> <!-- + HorizontalSpacing.fs, step 2 -->
+    <Compile Include="Pipeline.fsi" />          <!-- + Pipeline.fs, steps 2 and 5-8 -->
+    <Compile Include="Interop.fs" />
+  </ItemGroup>
+
+</Project>

@@ -29,6 +29,7 @@ if (MUE_BUILD_CONVERTER_MODULE)
     add_subdirectory(converter)
 endif()
 
+add_subdirectory(fslayout/perf) # FontDaw (0.1.3 step 0)
 add_subdirectory(engraving)
 
 add_subdirectory(importexport)
@@ -99,6 +100,8 @@ if (MUE_BUILD_ARRANGEMENT_MODULE)
     add_subdirectory(arrangement)
 endif()
 
+# TODO(FontDaw 0.1.3 step 1, docs/fontdaw/design/fsharp-rewrite/07-build-and-packaging.md): add_subdirectory(fslayout)
+# under FONTDAW_FSLAYOUT (needs the .NET 10 SDK); Linux, macOS and Windows; loaded at run time.
 if (MUE_BUILD_POINTERTOOLS_MODULE) # FontDaw
     add_subdirectory(pointertools)
 endif()

@@ -38,6 +38,7 @@ struct ClipView {
     double lengthSecs = 0.0;
     double sourceOffsetSecs = 0.0;
     bool muted = false;
+    bool timeLeftBelow = false; // FD-124: the time-left mark below the staff
     bool missing = false;    // no audio: the file is missing, or its path was refused (FD-031)
 };
 

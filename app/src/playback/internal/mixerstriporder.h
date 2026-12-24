@@ -54,6 +54,9 @@ int mixerStripInsertIndex(const std::vector<MixerStripRef>& strips, const std::v
 //! the score's order. A strip inserted into a loaded score (an instrument added later) is already in
 //! its place, and isPlayAllowedChanged also fires on tab switches and part changes, where a rebuild
 //! would only close pop-ups and drop focus.
+//! A list built while the tracks were still loading is incomplete (when playback is set up it holds
+//! only the master strip), so it also asks for the rebuild, whether or not a strip is inserted after
+//! it: the panel must not depend on each track's trackAdded reaching it (FD-161, one strip on a first load).
 class MixerRebuildAfterLoading
 {
 public:
@@ -64,7 +67,9 @@ public:
         }
     }
 
-    void rebuilt() { m_pending = false; }
+    //! The list was built again; `complete`: from every track, i.e. playback was not set up (no strips
+    //! to show) or had finished loading
+    void rebuilt(bool complete) { m_pending = !complete; }
 
     bool shouldRebuild(bool playbackInited, bool loaded) const { return m_pending && playbackInited && loaded; }
 

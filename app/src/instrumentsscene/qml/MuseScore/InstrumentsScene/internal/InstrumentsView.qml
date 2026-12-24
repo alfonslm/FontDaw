@@ -95,6 +95,7 @@ Item {
             required property string name
             required property string description
             required isSelected
+            required property bool isAudio
             required property var traits
             required property int currentTraitIndex
             required property int index
@@ -111,10 +112,21 @@ Item {
                 root.addSelectedInstrumentsToScoreRequested()
             }
 
+            StyledIconLabel {
+                id: audioIcon
+
+                anchors.left: parent.left
+                anchors.leftMargin: 12
+                anchors.verticalCenter: parent.verticalCenter
+
+                visible: item.isAudio
+                iconCode: IconCode.WAVEFORM
+            }
+
             StyledTextLabel {
                 id: itemTitleLabel
                 anchors.left: parent.left
-                anchors.leftMargin: 12
+                anchors.leftMargin: item.isAudio ? audioIcon.width + 18 : 12
                 anchors.right: traitsBox.visible ? traitsBox.left : parent.right
                 anchors.rightMargin: 4
                 anchors.verticalCenter: parent.verticalCenter

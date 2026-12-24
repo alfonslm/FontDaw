@@ -52,6 +52,12 @@ inline bool isAudioStaff(const Staff* staff)
     return staff && isAudioPart(staff->part());
 }
 
+//! Gives an audio part's staves their settings (Batch 2 S2): clef, key and time signature off,
+//! invisible lines, hide when empty never, invisible rests. The one code path for these settings,
+//! whichever way the part is made: EditPart::appendStaves (New score dialog, Add menu, instruments
+//! dialog) and arrangement's addAudioPart (import). Undoable; does nothing for any other part.
+void applyAudioStaffSettings(Score* score, Part* part);
+
 //! What an audio staff does not draw: it shows no notation (owner, 17 November 2026), so every
 //! item on it is left out of painting and of hit-testing (its invisible lines and rests too, which
 //! "Show invisible" would otherwise draw in grey on screen). The audio painter draws the rest

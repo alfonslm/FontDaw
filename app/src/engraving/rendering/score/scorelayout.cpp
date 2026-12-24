@@ -19,6 +19,7 @@
  * You should have received a copy of the GNU General Public License
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
+#include "engraving/infrastructure/layoutwritetrap.h" // FontDaw (0.1.3 step 0)
 #include "scorelayout.h"
 
 #include "dom/score.h"
@@ -27,6 +28,10 @@
 #include "dom/page.h"
 
 #include "layoutcontext.h"
+
+#include <string>
+
+#include "fslayout/perf/layouttimers.h" // FontDaw (0.1.3 step 0)
 
 #include "pagelayout.h"
 #include "scorepageviewlayout.h"
@@ -50,6 +55,8 @@ public:
 void ScoreLayout::layoutRange(Score* score, const Fraction& st, const Fraction& et)
 {
     TRACEFUNC;
+    FD_PERF_TIMER(perfTimer, score->isMaster() ? "layout.range" : "layout.part"); // FontDaw (0.1.3 step 0)
+    FD_LAYOUT_TRAP_SCOPE(); // FontDaw (0.1.3 step 0)
 
     CmdStateLocker cmdStateLocker(score);
     LayoutContext ctx(score);
@@ -79,6 +86,15 @@ void ScoreLayout::layoutRange(Score* score, const Fraction& st, const Fraction& 
     }
 
     ctx.mutState().setIsLayoutAll(isLayoutAll);
+
+    // FontDaw (0.1.3 step 0): what was laid out, so the range sizes per action can be counted
+    if (mu::fslayout::perf::isEnabled()) {
+        perfTimer.setDetail((score->isMaster() ? std::string() : score->name().toStdString() + " ")
+                            + "ticks " + std::to_string(stick.ticks()) + ".." + std::to_string(etick.ticks())
+                            + " of " + std::to_string(score->last()->endTick().ticks())
+                            + (isLayoutAll ? " all" : "")
+                            + " mode " + std::to_string(static_cast<int>(ctx.conf().viewMode())));
+    }
 
     // Init context and layout
     switch (ctx.conf().viewMode()) {

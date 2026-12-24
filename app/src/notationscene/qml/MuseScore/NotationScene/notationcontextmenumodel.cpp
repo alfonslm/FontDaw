@@ -107,7 +107,7 @@ MenuItemList NotationContextMenuModel::makeItemsByElementType(ElementType elemen
 MenuItemList NotationContextMenuModel::makePageItems()
 {
     MenuItemList items {
-        makeMenuItem(OPEN_EDIT_STYLE_COMMAND),
+        makeMenuItem(OpenEditStyleCommand::id),
         makeMenuItem(OpenPageSettingsCommand::id),
         makeMenuItem(LoadStyleCommand::id),
     };
@@ -141,7 +141,7 @@ MenuItemList NotationContextMenuModel::makeMeasureItems()
 
     MenuItem* clearItem = makeMenuItem(DeleteCommand::id);
     clearItem->setTitle(TranslatableString("notation", "Clear measures"));
-    MenuItem* deleteItem = makeMenuItem(REMOVE_SELECTED_RANGE_COMMAND);
+    MenuItem* deleteItem = makeMenuItem(RemoveSelectedRangeCommand::id);
     deleteItem->setTitle(TranslatableString("notation", "Delete measures"));
     items << clearItem;
     items << deleteItem;
@@ -158,7 +158,7 @@ MenuItemList NotationContextMenuModel::makeMeasureItems()
     if (mu::notation::fontdaw::isPagedViewMode(projectSession()->currentNotation()->viewMode())) { // FontDaw (FD-174)
         items << makeMenu(TranslatableString("notation", "Move measures"), makeMoveMeasureItems());
     }
-    items << makeMenuItem(MAKE_INTO_SYSTEM_COMMAND);
+    items << makeMenuItem(MakeIntoSystemCommand::id);
     items << makeSeparator();
     items << makeMenuItem(OpenMeasurePropertiesCommand::id);
 
@@ -215,7 +215,7 @@ MenuItemList NotationContextMenuModel::makeHarmonyItems()
         engraving::EngravingObject* parent = element->isHarmony() ? element->ownershipParent() : nullptr;
         bool hasLinkedFretboardDiagram = parent && parent->isFretDiagram();
         if (!hasLinkedFretboardDiagram) {
-            items << makeMenuItem(ADD_FRETBOARD_DIAGRAM_COMMAND);
+            items << makeMenuItem(AddFretboardDiagramCommand::id);
         }
     }
 
@@ -302,7 +302,7 @@ MenuItemList NotationContextMenuModel::makeElementItems()
 
     if (element && element->isEditable()) {
         items << makeSeparator();
-        items << makeMenuItem(EDIT_ELEMENT_COMMAND);
+        items << makeMenuItem(EditElementCommand::id);
     }
 
     items << makeSeparator()
@@ -327,8 +327,8 @@ MenuItemList NotationContextMenuModel::makeInsertMeasuresItems()
 MenuItemList NotationContextMenuModel::makeMoveMeasureItems()
 {
     MenuItemList items {
-        makeMenuItem(MOVE_MEASURE_TO_PREV_SYSTEM_COMMAND, TranslatableString("notation", "To previous system")),
-        makeMenuItem(MOVE_MEASURE_TO_NEXT_SYSTEM_COMMAND, TranslatableString("notation", "To next system"))
+        makeMenuItem(MoveMeasureToPrevSystemCommand::id, TranslatableString("notation", "To previous system")),
+        makeMenuItem(MoveMeasureToNextSystemCommand::id, TranslatableString("notation", "To next system"))
     };
 
     return items;
@@ -352,7 +352,7 @@ MenuItemList NotationContextMenuModel::makeVerticalBoxItems()
     addMenuItems << makeMenuItem(AddComposerTextCommand::id);
     addMenuItems << makeMenuItem(AddLyricistTextCommand::id);
     addMenuItems << makeMenuItem(AddPartTextCommand::id);
-    addMenuItems << makeMenuItem(ADD_IMAGE_COMMAND);
+    addMenuItems << makeMenuItem(AddImageCommand::id);
 
     MenuItemList items = makeElementItems();
     items << makeSeparator();
@@ -365,7 +365,7 @@ MenuItemList NotationContextMenuModel::makeHorizontalBoxItems()
 {
     MenuItemList addMenuItems;
     addMenuItems << makeMenuItem(AddFrameTextCommand::id);
-    addMenuItems << makeMenuItem(ADD_IMAGE_COMMAND);
+    addMenuItems << makeMenuItem(AddImageCommand::id);
 
     MenuItemList items = makeElementItems();
     items << makeSeparator();
@@ -447,12 +447,12 @@ MenuItemList NotationContextMenuModel::makeTextItems()
 
 MenuItem* NotationContextMenuModel::makeEditStyle(const EngravingItem* element)
 {
-    MenuItem* item = makeMenuItem(OPEN_EDIT_STYLE_COMMAND);
+    MenuItem* item = makeMenuItem(OpenEditStyleCommand::id);
 
     if (element) {
         std::string pageCode = EditStyleUtils::pageCodeForElement(element).toStdString();
         if (!pageCode.empty()) {
-            rcommand::CommandQuery query(OPEN_EDIT_STYLE_COMMAND);
+            rcommand::CommandQuery query(OpenEditStyleCommand::id);
             query.addParam("page_code", Val(pageCode));
 
             std::string subPageCode = EditStyleUtils::subPageCodeForElement(element).toStdString();
@@ -510,14 +510,13 @@ MenuItemList NotationContextMenuModel::makeAutomationLaneItems()
 
 MenuItem* NotationContextMenuModel::makeAutomationLaneItem(AutomationLane lane, const TranslatableString& title)
 {
-    MenuItem* item = makeMenuItem(SELECT_AUTOMATION_TYPE_COMMAND, title);
+    MenuItem* item = makeMenuItem(SelectAutomationTypeCommand::id, title);
     if (!item) {
         return item;
     }
 
-    rcommand::CommandQuery query(SELECT_AUTOMATION_TYPE_COMMAND);
-    query.addParam("type", Val(std::string(automationLaneToString(lane))));
-    item->setCommandQuery(query);
+    item->setCommandQuery(rcommand::make_query(SelectAutomationTypeCommand::id,
+                                               rcommand::toInputParams(SelectAutomationTypeCommand { lane })));
 
     item->setChecked(notationConfiguration()->currentAutomationLane() == lane);
 

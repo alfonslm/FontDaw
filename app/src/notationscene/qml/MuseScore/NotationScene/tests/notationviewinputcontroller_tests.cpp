@@ -24,20 +24,18 @@
 #include <chrono>
 #include <thread>
 
-#include <QMimeData>
-
 #include "async/processevents.h"
 
 #include "mocks/controlledviewmock.h"
-#include "mocks/dragcontrollermock.h"
+#include "mocks/notationviewconfigurationmock.h"
+#include "notation/types/mimedata.h"
 #include "interactive/tests/mocks/interactivemock.h"
-#include "ui/tests/mocks/uiconfigurationmock.h"
 #include "notation/tests/mocks/notationconfigurationmock.h"
 #include "notation/tests/mocks/notationinteractionmock.h"
 #include "notation/tests/mocks/notationselectionmock.h"
 #include "notation/tests/mocks/notationselectionrangemock.h"
 #include "playback/tests/mocks/playbackcontrollermock.h"
-#include "notationscene/tests/mocks/selectinstrumentsscenariomock.h"
+#include "notation/tests/mocks/selectinstrumentsscenariomock.h"
 #include "notation/tests/mocks/notationcommandscontrollermock.h" // FontDaw (FD-226)
 #include "project/tests/mocks/projectsessionmock.h" // FontDaw (FD-226)
 #include "notationscene/qml/MuseScore/NotationScene/notationpaintview.h" // FontDaw (FD-226)
@@ -91,14 +89,11 @@ public:
         m_configuration = std::make_shared<NiceMock<NotationConfigurationMock> >();
         m_controller->configuration.set(m_configuration);
 
+        m_notationViewConfiguration = std::make_shared<NiceMock<NotationViewConfigurationMock> >();
+        m_controller->notationViewConfiguration.set(m_notationViewConfiguration);
+
         m_playbackController = std::make_shared<NiceMock<playback::PlaybackControllerMock> >();
         m_controller->playbackController.set(m_playbackController);
-
-        m_uiConfiguration = std::make_shared<NiceMock<muse::ui::UiConfigurationMock> >();
-        m_controller->uiConfiguration.set(m_uiConfiguration);
-
-        m_dragController = std::make_shared<NiceMock<muse::ui::DragControllerMock> >();
-        m_controller->dragController.set(m_dragController);
 
         m_interactive = std::make_shared<NiceMock<InteractiveMock> >();
         ON_CALL(*m_interactive, buttonData(_)).WillByDefault([](IInteractive::Button button) {
@@ -108,26 +103,22 @@ public:
 
         m_selectInstrumentScenario = std::make_shared<NiceMock<SelectInstrumentsScenarioMock> >();
         m_controller->selectInstrumentScenario.set(m_selectInstrumentScenario);
-
-        setNoWaylandForLinux();
     }
 
     void TearDown() override
     {
-        qDeleteAll(m_events);
         delete m_controller;
     }
 
     NotationViewInputController* m_controller = nullptr;
     NiceMock<ControlledViewMock> m_view;
     std::shared_ptr<NotationConfigurationMock> m_configuration;
+    std::shared_ptr<NotationViewConfigurationMock> m_notationViewConfiguration;
     std::shared_ptr<NotationInteractionMock> m_interaction;
     INotationInteraction::HoverTarget m_hoverTarget; // FontDaw (FD-156)
     std::shared_ptr<NotationSelectionMock> m_selection;
     std::shared_ptr<NotationSelectionRangeMock> m_selectionRange;
     std::shared_ptr<playback::PlaybackControllerMock> m_playbackController;
-    std::shared_ptr<muse::ui::UiConfigurationMock> m_uiConfiguration;
-    std::shared_ptr<muse::ui::DragControllerMock> m_dragController;
     std::shared_ptr<InteractiveMock> m_interactive;
     std::shared_ptr<SelectInstrumentsScenarioMock> m_selectInstrumentScenario;
     playback::IPlaybackController::PlayParams m_playParams;
@@ -136,14 +127,12 @@ public:
     //! leaving drops it at the last position
     void dragOverAndLeave()
     {
-        ON_CALL(*m_uiConfiguration, isSystemDragSupported()).WillByDefault(Return(false));
-        ON_CALL(*m_dragController, mimeData(_)).WillByDefault(Return(&m_dragMimeData));
+        ON_CALL(*m_notationViewConfiguration, isSystemDragSupported()).WillByDefault(Return(false));
 
-        QDragMoveEvent moveEvent(QPoint(100, 100), Qt::CopyAction, &m_dragMimeData, Qt::LeftButton, Qt::NoModifier);
-        m_controller->dragMoveEvent(&moveEvent);
+        DragDropEvent moveEvent = make_dragEvent(m_dragMimeData);
+        m_controller->dragMoveEvent(moveEvent);
 
-        QDragLeaveEvent leaveEvent;
-        m_controller->dragLeaveEvent(&leaveEvent);
+        m_controller->dragLeaveEvent();
     }
 
     //! The user's answer to the question, which waits until `answer` is called
@@ -192,9 +181,15 @@ public:
 
     int m_instrumentQuestions = 0;
 
-    QMimeData m_dragMimeData;
+    std::shared_ptr<MimeData> m_dragMimeData = std::make_shared<MimeData>();
 
-    mutable QList<QInputEvent*> m_events;
+    static DragDropEvent make_dragEvent(const std::shared_ptr<MimeData>& mimeData)
+    {
+        DragDropEvent ev;
+        ev.position = muse::PointF(100, 100);
+        ev.mimeData = mimeData;
+        return ev;
+    }
 
     struct HitContextConfig
     {
@@ -202,31 +197,30 @@ public:
         bool start = true;
     };
 
-    QWheelEvent* make_wheelEvent(QPoint pixelDelta,
-                                 QPoint angleDelta,
-                                 Qt::KeyboardModifiers modifiers = Qt::NoModifier,
-                                 QPointF pos = QPointF(100, 100)) const
+    static WheelEvent make_wheelEvent(muse::Point pixelDelta,
+                                      muse::Point angleDelta,
+                                      engraving::KeyboardModifiers modifiers = engraving::NoModifier,
+                                      muse::PointF pos = muse::PointF(100, 100))
     {
-        QPointF globalPos = pos;
-        Qt::MouseButtons buttons = Qt::NoButton;
-
-        QWheelEvent* ev = new QWheelEvent(pos,  globalPos,  pixelDelta,  angleDelta,
-                                          buttons, modifiers, Qt::ScrollPhase::NoScrollPhase, false);
-
-        m_events << ev;
-
+        WheelEvent ev;
+        ev.position = pos;
+        ev.pixelDelta = pixelDelta;
+        ev.angleDelta = angleDelta;
+        ev.modifiers = modifiers;
         return ev;
     }
 
-    QMouseEvent* make_mousePressEvent(
-        Qt::MouseButton button,
-        Qt::KeyboardModifiers modifiers = Qt::NoModifier,
-        QPointF pos = QPointF(100, 100)) const
+    static PointerEvent make_mousePressEvent(
+        engraving::MouseButton button,
+        engraving::KeyboardModifiers modifiers = engraving::NoModifier,
+        muse::PointF pos = muse::PointF(100, 100))
     {
-        QMouseEvent* ev = new QMouseEvent(QMouseEvent::Type::MouseButtonPress, pos, pos, button, {}, modifiers);
-
-        m_events << ev;
-
+        PointerEvent ev;
+        ev.type = PointerEvent::Type::Press;
+        ev.position = pos;
+        ev.button = button;
+        ev.buttons = button;
+        ev.modifiers = modifiers;
         return ev;
     }
 
@@ -287,14 +281,6 @@ public:
 
         return context;
     }
-
-    void setNoWaylandForLinux()
-    {
-#ifdef Q_OS_LINUX
-        //! [GIVEN] No Wayland display
-        setenv("WAYLAND_DISPLAY", "OFF", false);
-#endif
-    }
 };
 
 namespace mu::playback {
@@ -315,14 +301,14 @@ TEST_F(NotationViewInputControllerTests, WheelEvent_ScrollVertical)
     .Times(1);
 
     //! [WHEN] User scrolled mouse wheel
-    m_controller->wheelEvent(make_wheelEvent(QPoint(0, 180), QPoint(0, 120)));
+    m_controller->wheelEvent(make_wheelEvent(muse::Point(0, 180), muse::Point(0, 120)));
 
     //! [THEN] Should be called vertical scroll with value 80
     EXPECT_CALL(m_view, moveCanvas(0, 80))
     .Times(1);
 
     //! [WHEN] User scrolled mouse wheel
-    m_controller->wheelEvent(make_wheelEvent(QPoint(0, 80), QPoint(0, 120)));
+    m_controller->wheelEvent(make_wheelEvent(muse::Point(0, 80), muse::Point(0, 120)));
 
     //! [GIVEN] pixelDelta is Null
     //!  dy = (angleDelta.y() * qMax(2.0, m_view->height() / 10.0)) / QWheelEvent::DefaultDeltasPerStep;
@@ -335,7 +321,7 @@ TEST_F(NotationViewInputControllerTests, WheelEvent_ScrollVertical)
     .WillOnce(Return(500));
 
     //! [WHEN] User scrolled mouse wheel
-    m_controller->wheelEvent(make_wheelEvent(QPoint(), QPoint(0, 120)));
+    m_controller->wheelEvent(make_wheelEvent(muse::Point(), muse::Point(0, 120)));
 }
 
 /**
@@ -349,7 +335,7 @@ TEST_F(NotationViewInputControllerTests, WheelEvent_ScrollHorizontal)
     .Times(1);
 
     //! [WHEN] User scrolled mouse wheel
-    m_controller->wheelEvent(make_wheelEvent(QPoint(0, 120), QPoint(), Qt::ShiftModifier));
+    m_controller->wheelEvent(make_wheelEvent(muse::Point(0, 120), muse::Point(), engraving::ShiftModifier));
 }
 
 /**
@@ -372,10 +358,11 @@ TEST_F(NotationViewInputControllerTests, DISABLED_WheelEvent_Zoom)
     EXPECT_CALL(m_view, height())
     .WillOnce(Return(500));
 
-    EXPECT_CALL(m_view, toLogical(QPointF(100, 100)))
+    EXPECT_CALL(m_view, toLogical(muse::PointF(100, 100)))
     .WillOnce(Return(PointF(100, 100)));
 
-    m_controller->wheelEvent(make_wheelEvent(QPoint(), QPoint(0, 120), Qt::ControlModifier, QPointF(100, 100)));
+    m_controller->wheelEvent(make_wheelEvent(muse::Point(), muse::Point(0, 120), engraving::ControlModifier,
+                                             muse::PointF(100, 100)));
 }
 
 /**
@@ -437,11 +424,12 @@ TEST_F(NotationViewInputControllerTests, Mouse_Press_Range_Start_Drag_From_Selec
     }
 
     std::vector<EngravingItem*> selectElements = { newContext.element };
-    EXPECT_CALL(*m_interaction, select(selectElements, _, _))
+    EXPECT_CALL(*m_interaction, select(selectElements, _, _, _))
     .Times(0);
 
     //! [WHEN] User pressed left mouse button
-    m_controller->mousePressEvent(make_mousePressEvent(Qt::LeftButton, Qt::NoModifier, QPointF(100, 100)));
+    m_controller->mousePressEvent(make_mousePressEvent(engraving::LeftButton, engraving::NoModifier,
+                                                       muse::PointF(100, 100)));
 }
 
 /**
@@ -498,7 +486,7 @@ TEST_F(NotationViewInputControllerTests, Mouse_Press_On_Selected_Text_Element)
     .Times(0);
 
     std::vector<EngravingItem*> selectElements = { newContext.element };
-    EXPECT_CALL(*m_interaction, select(selectElements, _, _))
+    EXPECT_CALL(*m_interaction, select(selectElements, _, _, _))
     .Times(0);
 
     //! [GIVEN] Hit element is text element
@@ -512,7 +500,8 @@ TEST_F(NotationViewInputControllerTests, Mouse_Press_On_Selected_Text_Element)
     .Times(1);
 
     //! [WHEN] User pressed left mouse button
-    m_controller->mousePressEvent(make_mousePressEvent(Qt::LeftButton, Qt::NoModifier, QPointF(100, 100)));
+    m_controller->mousePressEvent(make_mousePressEvent(engraving::LeftButton, engraving::NoModifier,
+                                                       muse::PointF(100, 100)));
 }
 
 /**
@@ -569,7 +558,7 @@ TEST_F(NotationViewInputControllerTests, Mouse_Press_On_Selected_Non_Text_Elemen
     .Times(0);
 
     std::vector<EngravingItem*> selectElements = { newContext.element };
-    EXPECT_CALL(*m_interaction, select(selectElements, _, _))
+    EXPECT_CALL(*m_interaction, select(selectElements, _, _, _))
     .Times(0);
 
     //! [GIVEN] Hit element isn't text element
@@ -585,7 +574,8 @@ TEST_F(NotationViewInputControllerTests, Mouse_Press_On_Selected_Non_Text_Elemen
     .Times(0);
 
     //! [WHEN] User pressed left mouse button
-    m_controller->mousePressEvent(make_mousePressEvent(Qt::LeftButton, Qt::NoModifier, QPointF(100, 100)));
+    m_controller->mousePressEvent(make_mousePressEvent(engraving::LeftButton, engraving::NoModifier,
+                                                       muse::PointF(100, 100)));
 }
 
 /**
@@ -627,7 +617,7 @@ TEST_F(NotationViewInputControllerTests, Mouse_Press_Range_Start_Play_From_First
 
     //! [THEN] We will select and play selected note, but no seek
     std::vector<EngravingItem*> selectElements = { newContext.element };
-    EXPECT_CALL(*m_interaction, select(selectElements, _, _))
+    EXPECT_CALL(*m_interaction, select(selectElements, _, _, _))
     .Times(1)
     .WillOnce([newContext] {
         newContext.element->setSelected(true);
@@ -659,7 +649,8 @@ TEST_F(NotationViewInputControllerTests, Mouse_Press_Range_Start_Play_From_First
     .WillOnce(ReturnRef(selectElements));
 
     //! [WHEN] User pressed left mouse button with ShiftModifier on the new note
-    m_controller->mousePressEvent(make_mousePressEvent(Qt::LeftButton, Qt::ShiftModifier, QPointF(100, 100)));
+    m_controller->mousePressEvent(make_mousePressEvent(engraving::LeftButton, engraving::ShiftModifier,
+                                                       muse::PointF(100, 100)));
 }
 
 /**
@@ -703,11 +694,12 @@ TEST_F(NotationViewInputControllerTests, Mouse_Press_On_Already_Selected_Range)
     .Times(1);
 
     //! [THEN] No selection change
-    EXPECT_CALL(*m_interaction, select(_, _, _))
+    EXPECT_CALL(*m_interaction, select(_, _, _, _))
     .Times(0);
 
     //! [WHEN] User pressed left mouse button
-    m_controller->mousePressEvent(make_mousePressEvent(Qt::LeftButton, Qt::NoModifier, QPointF(100, 100)));
+    m_controller->mousePressEvent(make_mousePressEvent(engraving::LeftButton, engraving::NoModifier,
+                                                       muse::PointF(100, 100)));
 }
 
 /**
@@ -748,14 +740,15 @@ TEST_F(NotationViewInputControllerTests, Mouse_Press_Shift_On_Already_Selected_R
 
     //! [THEN] Selection is extended/diminished
     std::vector<EngravingItem*> selectElements = { context.element };
-    EXPECT_CALL(*m_interaction, select(selectElements, _, _))
+    EXPECT_CALL(*m_interaction, select(selectElements, _, _, _))
     .Times(1);
 
     EXPECT_CALL(*m_selection, elements())
     .WillOnce(ReturnRef(selectElements));
 
     //! [WHEN] User pressed left mouse button
-    m_controller->mousePressEvent(make_mousePressEvent(Qt::LeftButton, Qt::ShiftModifier, QPointF(100, 100)));
+    m_controller->mousePressEvent(make_mousePressEvent(engraving::LeftButton, engraving::ShiftModifier,
+                                                       muse::PointF(100, 100)));
 }
 
 /**
@@ -796,7 +789,7 @@ TEST_F(NotationViewInputControllerTests, Mouse_Press_On_Already_Selected_Element
     .WillByDefault(Return(false));
 
     //! [THEN] We will no select already selected note, but play and seek
-    EXPECT_CALL(*m_interaction, select(_, _, _))
+    EXPECT_CALL(*m_interaction, select(_, _, _, _))
     .Times(0);
 
     //! [THEN] seek to the element before playing it
@@ -816,7 +809,8 @@ TEST_F(NotationViewInputControllerTests, Mouse_Press_On_Already_Selected_Element
     .WillByDefault(Return(false));
 
     //! [WHEN] User pressed left mouse button with NoModifier on the new note
-    m_controller->mousePressEvent(make_mousePressEvent(Qt::LeftButton, Qt::NoModifier, QPointF(100, 100)));
+    m_controller->mousePressEvent(make_mousePressEvent(engraving::LeftButton, engraving::NoModifier,
+                                                       muse::PointF(100, 100)));
 }
 
 /**
@@ -856,7 +850,7 @@ TEST_F(NotationViewInputControllerTests, Mouse_Press_On_Range)
 
     //! [THEN] We will select new measure
     std::vector<EngravingItem*> selectElements = { newContext.element };
-    EXPECT_CALL(*m_interaction, select(selectElements, _, _))
+    EXPECT_CALL(*m_interaction, select(selectElements, _, _, _))
     .Times(1)
     .WillOnce([newContext] {
         newContext.element->setSelected(true);
@@ -881,7 +875,8 @@ TEST_F(NotationViewInputControllerTests, Mouse_Press_On_Range)
     .WillOnce(ReturnRef(selectElements));
 
     //! [WHEN] User pressed left mouse button with ShiftModifier on the new note
-    m_controller->mousePressEvent(make_mousePressEvent(Qt::LeftButton, Qt::ShiftModifier, QPointF(100, 100)));
+    m_controller->mousePressEvent(make_mousePressEvent(engraving::LeftButton, engraving::ShiftModifier,
+                                                       muse::PointF(100, 100)));
 }
 
 /**
@@ -925,7 +920,7 @@ TEST_F(NotationViewInputControllerTests, Mouse_Press_On_Range_Context_Menu)
 
     //! [THEN] We will select new measure only one time
     std::vector<EngravingItem*> selectElements = { selectMeasureContext.element };
-    EXPECT_CALL(*m_interaction, select(selectElements, _, _))
+    EXPECT_CALL(*m_interaction, select(selectElements, _, _, _))
     .Times(1);
 
     EXPECT_CALL(*m_selection, isRange())
@@ -951,10 +946,12 @@ TEST_F(NotationViewInputControllerTests, Mouse_Press_On_Range_Context_Menu)
     //! Note: the context menu itself is shown by AbstractNotationPaintView::event
 
     //! [WHEN] User pressed left mouse button with ShiftModifier on the new measure
-    m_controller->mousePressEvent(make_mousePressEvent(Qt::LeftButton, Qt::ShiftModifier, QPointF(100, 100)));
+    m_controller->mousePressEvent(make_mousePressEvent(engraving::LeftButton, engraving::ShiftModifier,
+                                                       muse::PointF(100, 100)));
 
     //! [WHEN] User pressed right mouse button with NoModifier on the selected measure
-    m_controller->mousePressEvent(make_mousePressEvent(Qt::RightButton, Qt::NoModifier, QPointF(100, 100)));
+    m_controller->mousePressEvent(make_mousePressEvent(engraving::RightButton, engraving::NoModifier,
+                                                       muse::PointF(100, 100)));
 }
 
 /**
@@ -1000,11 +997,11 @@ TEST_F(NotationViewInputControllerTests, Mouse_Press_On_Range_Context_Menu_New_S
 
     //! [THEN] The selection should be changed
     std::vector<EngravingItem*> selectElements = { selectMeasureContext.element };
-    EXPECT_CALL(*m_interaction, select(selectElements, _, _))
+    EXPECT_CALL(*m_interaction, select(selectElements, _, _, _))
     .Times(1);
 
     std::vector<EngravingItem*> contextMenuSelectElements = { contextMenuOnMeasureContext.element };
-    EXPECT_CALL(*m_interaction, select(contextMenuSelectElements, _, _))
+    EXPECT_CALL(*m_interaction, select(contextMenuSelectElements, _, _, _))
     .WillOnce(Return(muse::make_ok()));
 
     EXPECT_CALL(*m_selection, elements())
@@ -1029,10 +1026,12 @@ TEST_F(NotationViewInputControllerTests, Mouse_Press_On_Range_Context_Menu_New_S
     //! Note: the context menu itself is shown by AbstractNotationPaintView::event
 
     //! [WHEN] User pressed left mouse button with ShiftModifier on the new measure
-    m_controller->mousePressEvent(make_mousePressEvent(Qt::LeftButton, Qt::ShiftModifier, QPointF(100, 100)));
+    m_controller->mousePressEvent(make_mousePressEvent(engraving::LeftButton, engraving::ShiftModifier,
+                                                       muse::PointF(100, 100)));
 
     //! [WHEN] User pressed right mouse button with NoModifier on the selected measure
-    m_controller->mousePressEvent(make_mousePressEvent(Qt::RightButton, Qt::NoModifier, QPointF(100, 100)));
+    m_controller->mousePressEvent(make_mousePressEvent(engraving::RightButton, engraving::NoModifier,
+                                                       muse::PointF(100, 100)));
 }
 
 // FontDaw (FD-166): secondaryPressKeepsSelection, the rule shared by the press and the hover glow
@@ -1093,9 +1092,12 @@ TEST_F(NotationViewInputControllerTests, SecondaryPressKeepsSelection_HitOutside
 // FontDaw (FD-156, FD-166): the hover glow and the secondary click
 
 namespace {
-QHoverEvent makeHoverEvent(QPointF pos = QPointF(100, 100))
+HoverEvent makeHoverEvent(muse::PointF pos = muse::PointF(100, 100))
 {
-    return QHoverEvent(QEvent::HoverMove, pos, pos, QPointF(1, 1));
+    HoverEvent ev;
+    ev.position = pos;
+    ev.oldPosition = muse::PointF(1, 1);
+    return ev;
 }
 }
 
@@ -1115,8 +1117,37 @@ TEST_F(NotationViewInputControllerTests, Hover_SetsTheTopHitWithoutRecordingAHit
     EXPECT_CALL(*m_interaction, setHitElementContext(_)).Times(0);
     EXPECT_CALL(*m_interaction, setHoverTarget(INotationInteraction::HoverTarget { note, false, 0 })).Times(1);
 
-    QHoverEvent ev = makeHoverEvent();
-    m_controller->hoverMoveEvent(&ev);
+    m_controller->hoverMoveEvent(makeHoverEvent());
+    m_controller->updateHover();
+}
+
+TEST_F(NotationViewInputControllerTests, Hover_AfterAReleaseThatNeverArrived_TheGlowComesBack)
+{
+    //! FontDaw (FD-156): a press whose release the ring or a menu takes leaves m_pressedButtons set; a hover
+    //! with no button down clears it, so the glow is not suppressed for good
+    engraving::MasterScore* score = engraving::ScoreRW::readScore(TEST_SCORE_PATH);
+    EngravingItem* note = hitContext(score, { ElementType::NOTE }).element;
+
+    ON_CALL(m_view, hoverGlowEnabled()).WillByDefault(Return(true));
+    ON_CALL(*m_interaction, hitElements(_, _)).WillByDefault(Return(std::vector<EngravingItem*> { note }));
+    ON_CALL(*m_interaction, hitStaff(_)).WillByDefault(Return(score->staff(0)));
+    ON_CALL(*m_selection, isRange()).WillByDefault(Return(false));
+
+    //! [GIVEN] a press (the middle button: nothing else happens) with no release
+    m_controller->mousePressEvent(make_mousePressEvent(engraving::MiddleButton));
+
+    //! [THEN] while the button counts as held, the glow is off
+    EXPECT_CALL(*m_interaction, setHoverTarget(INotationInteraction::HoverTarget {})).Times(1);
+    m_controller->updateHover();
+    testing::Mock::VerifyAndClearExpectations(m_interaction.get());
+
+    //! [WHEN] the pointer moves with no button down
+    HoverEvent hover = makeHoverEvent();
+    hover.buttons = engraving::NoButton;
+    m_controller->hoverMoveEvent(hover);
+
+    //! [THEN] the glow is back on the note under the pointer
+    EXPECT_CALL(*m_interaction, setHoverTarget(INotationInteraction::HoverTarget { note, false, 0 })).Times(1);
     m_controller->updateHover();
 }
 
@@ -1129,8 +1160,7 @@ TEST_F(NotationViewInputControllerTests, Hover_Disabled_NeverTouchesTheTarget)
     EXPECT_CALL(*m_interaction, hitElements(_, _)).Times(0);
     EXPECT_CALL(*m_interaction, setHoverTarget(_)).Times(0);
 
-    QHoverEvent ev = makeHoverEvent();
-    m_controller->hoverMoveEvent(&ev);
+    m_controller->hoverMoveEvent(makeHoverEvent());
     m_controller->scheduleHoverUpdate();
     EXPECT_FALSE(m_controller->hoverUpdatePending());
     m_controller->updateHover();
@@ -1146,8 +1176,7 @@ TEST_F(NotationViewInputControllerTests, Hover_WhilePlaying_ClearsTheTarget)
     EXPECT_CALL(*m_interaction, hitElements(_, _)).Times(0);
     EXPECT_CALL(*m_interaction, setHoverTarget(INotationInteraction::HoverTarget {})).Times(1);
 
-    QHoverEvent ev = makeHoverEvent();
-    m_controller->hoverMoveEvent(&ev);
+    m_controller->hoverMoveEvent(makeHoverEvent());
     m_controller->updateHover();
 }
 
@@ -1189,7 +1218,7 @@ TEST_F(NotationViewInputControllerTests, FreezeHoverOnPress_SetsThePressedElemen
     ON_CALL(*m_interaction, hitElementContext()).WillByDefault(ReturnRef(context));
 
     //! the secondary click's select step sets the hit context and remembers where the press was
-    m_controller->selectForSecondaryClickAt(QPointF(100, 100));
+    m_controller->selectForSecondaryClickAt(muse::PointF(100, 100));
 
     //! [THEN] the pressed note becomes the target, synchronously (a held button suppresses the timer's update)
     EXPECT_CALL(*m_interaction, setHoverTarget(INotationInteraction::HoverTarget { note, false, note->staff()->idx() })).Times(1);
@@ -1210,8 +1239,7 @@ TEST_F(NotationViewInputControllerTests, Hover_NoteInput_ShadowNotePathNoTarget)
     EXPECT_CALL(*m_interaction, hitElements(_, _)).Times(0);
     EXPECT_CALL(*m_interaction, setHoverTarget(INotationInteraction::HoverTarget {})).Times(1);
 
-    QHoverEvent ev = makeHoverEvent();
-    m_controller->hoverMoveEvent(&ev);
+    m_controller->hoverMoveEvent(makeHoverEvent());
     m_controller->updateHover();
 }
 
@@ -1227,8 +1255,7 @@ TEST_F(NotationViewInputControllerTests, Hover_OnSelectedElement_WholeSelection)
 
     EXPECT_CALL(*m_interaction, setHoverTarget(INotationInteraction::HoverTarget { note, true, 0 })).Times(1);
 
-    QHoverEvent ev = makeHoverEvent();
-    m_controller->hoverMoveEvent(&ev);
+    m_controller->hoverMoveEvent(makeHoverEvent());
     m_controller->updateHover();
 
     note->setSelected(false);
@@ -1245,8 +1272,7 @@ TEST_F(NotationViewInputControllerTests, Hover_OnMeasure_SetsTheMeasureAndItsSta
 
     EXPECT_CALL(*m_interaction, setHoverTarget(INotationInteraction::HoverTarget { measure, false, 0 })).Times(1);
 
-    QHoverEvent ev = makeHoverEvent();
-    m_controller->hoverMoveEvent(&ev);
+    m_controller->hoverMoveEvent(makeHoverEvent());
     m_controller->updateHover();
 }
 
@@ -1259,8 +1285,7 @@ TEST_F(NotationViewInputControllerTests, Hover_WhileFrozen_NothingChanges)
 
     m_controller->setHoverFrozen(true);
 
-    QHoverEvent ev = makeHoverEvent();
-    m_controller->hoverMoveEvent(&ev);
+    m_controller->hoverMoveEvent(makeHoverEvent());
     m_controller->updateHover();
 }
 
@@ -1275,9 +1300,9 @@ TEST_F(NotationViewInputControllerTests, Mouse_Press_Right_WhilePlaying_SelectsW
     ON_CALL(*m_selection, isRange()).WillByDefault(Return(false));
 
     EXPECT_CALL(*m_playbackController, seekElement(_, _)).Times(0);
-    EXPECT_CALL(*m_interaction, select(std::vector<EngravingItem*> { note }, _, _)).Times(1);
+    EXPECT_CALL(*m_interaction, select(std::vector<EngravingItem*> { note }, _, _, _)).Times(1);
 
-    m_controller->mousePressEvent(make_mousePressEvent(Qt::RightButton));
+    m_controller->mousePressEvent(make_mousePressEvent(engraving::RightButton));
 }
 
 TEST_F(NotationViewInputControllerTests, Mouse_Press_Right_OnMeasure_WhilePlaying_NoRangeNoSeek)
@@ -1291,9 +1316,9 @@ TEST_F(NotationViewInputControllerTests, Mouse_Press_Right_OnMeasure_WhilePlayin
     ON_CALL(*m_interaction, hitStaff(_)).WillByDefault(Return(score->staff(0)));
 
     EXPECT_CALL(*m_playbackController, seekElement(_, _)).Times(0);
-    EXPECT_CALL(*m_interaction, select(_, _, _)).Times(0);
+    EXPECT_CALL(*m_interaction, select(_, _, _, _)).Times(0);
 
-    m_controller->mousePressEvent(make_mousePressEvent(Qt::RightButton));
+    m_controller->mousePressEvent(make_mousePressEvent(engraving::RightButton));
 }
 
 TEST_F(NotationViewInputControllerTests, SelectForSecondaryClickAt_OnMeasure_WhilePlaying_NoRange)
@@ -1308,15 +1333,15 @@ TEST_F(NotationViewInputControllerTests, SelectForSecondaryClickAt_OnMeasure_Whi
     ON_CALL(*m_selection, isRange()).WillByDefault(Return(false));
 
     EXPECT_CALL(*m_playbackController, seekElement(_, _)).Times(0);
-    EXPECT_CALL(*m_interaction, select(_, _, _)).Times(0);
+    EXPECT_CALL(*m_interaction, select(_, _, _, _)).Times(0);
 
-    m_controller->selectForSecondaryClickAt(QPointF(100, 100));
+    m_controller->selectForSecondaryClickAt(muse::PointF(100, 100));
 }
 
 TEST(NotationViewInputControllerRules, SecondaryPressWhilePlayingKeepsSelection)
 {
-    EXPECT_FALSE(secondaryPressWhilePlayingKeepsSelection(nullptr, Qt::NoModifier));
-    EXPECT_TRUE(secondaryPressWhilePlayingKeepsSelection(nullptr, Qt::ShiftModifier));
+    EXPECT_FALSE(secondaryPressWhilePlayingKeepsSelection(nullptr, engraving::NoModifier));
+    EXPECT_TRUE(secondaryPressWhilePlayingKeepsSelection(nullptr, engraving::ShiftModifier));
 }
 
 TEST_F(NotationViewInputControllerTests, Mouse_Press_ShiftRight_OnNote_WhilePlaying_NoRange)
@@ -1329,9 +1354,9 @@ TEST_F(NotationViewInputControllerTests, Mouse_Press_ShiftRight_OnNote_WhilePlay
     ON_CALL(*m_interaction, hitStaff(_)).WillByDefault(Return(note->staff()));
 
     EXPECT_CALL(*m_playbackController, seekElement(_, _)).Times(0);
-    EXPECT_CALL(*m_interaction, select(_, _, _)).Times(0);
+    EXPECT_CALL(*m_interaction, select(_, _, _, _)).Times(0);
 
-    m_controller->mousePressEvent(make_mousePressEvent(Qt::RightButton, Qt::ShiftModifier));
+    m_controller->mousePressEvent(make_mousePressEvent(engraving::RightButton, engraving::ShiftModifier));
 }
 
 TEST_F(NotationViewInputControllerTests, Mouse_Press_Left_WhilePlaying_StillSeeks)
@@ -1344,9 +1369,9 @@ TEST_F(NotationViewInputControllerTests, Mouse_Press_Left_WhilePlaying_StillSeek
     ON_CALL(*m_interaction, hitStaff(_)).WillByDefault(Return(note->staff()));
 
     EXPECT_CALL(*m_playbackController, seekElement(note, FLUSH_SOUND)).Times(1);
-    EXPECT_CALL(*m_interaction, select(_, _, _)).Times(0);
+    EXPECT_CALL(*m_interaction, select(_, _, _, _)).Times(0);
 
-    m_controller->mousePressEvent(make_mousePressEvent(Qt::LeftButton));
+    m_controller->mousePressEvent(make_mousePressEvent(engraving::LeftButton));
 }
 
 TEST_F(NotationViewInputControllerTests, SelectForSecondaryClickAt_UnselectedElement_Selects)
@@ -1360,10 +1385,10 @@ TEST_F(NotationViewInputControllerTests, SelectForSecondaryClickAt_UnselectedEle
 
     //! it is a press: the hit is recorded; it only selects and opens no menu
     EXPECT_CALL(*m_interaction, setHitElementContext(_)).Times(1);
-    EXPECT_CALL(*m_interaction, select(std::vector<EngravingItem*> { note }, SelectType::SINGLE, note->staff()->idx())).Times(1);
+    EXPECT_CALL(*m_interaction, select(std::vector<EngravingItem*> { note }, SelectType::SINGLE, note->staff()->idx(), _)).Times(1);
     EXPECT_CALL(m_view, showContextMenu(_, _)).Times(0);
 
-    m_controller->selectForSecondaryClickAt(QPointF(100, 100));
+    m_controller->selectForSecondaryClickAt(muse::PointF(100, 100));
 }
 
 TEST_F(NotationViewInputControllerTests, SelectForSecondaryClickAt_SelectedElement_KeepsSelection)
@@ -1375,9 +1400,9 @@ TEST_F(NotationViewInputControllerTests, SelectForSecondaryClickAt_SelectedEleme
     ON_CALL(*m_interaction, hitElement(_, _)).WillByDefault(Return(note));
     ON_CALL(*m_interaction, hitStaff(_)).WillByDefault(Return(note->staff()));
 
-    EXPECT_CALL(*m_interaction, select(_, _, _)).Times(0);
+    EXPECT_CALL(*m_interaction, select(_, _, _, _)).Times(0);
 
-    m_controller->selectForSecondaryClickAt(QPointF(100, 100));
+    m_controller->selectForSecondaryClickAt(muse::PointF(100, 100));
 
     note->setSelected(false);
 }
@@ -1391,7 +1416,7 @@ TEST_F(NotationViewInputControllerTests, Drop_NeedsConfirmation_UserAgrees_Drops
     int drops = 0;
     int endedDrops = 0;
     ON_CALL(*m_interaction, dropSingle(_, _, _))
-    .WillByDefault([&drops, &endedDrops](const muse::PointF&, Qt::KeyboardModifiers, const std::optional<InstrumentTemplate>&) {
+    .WillByDefault([&drops, &endedDrops](const muse::PointF&, engraving::KeyboardModifiers, const std::optional<InstrumentTemplate>&) {
         EXPECT_EQ(endedDrops, 0) << "the drop is not ended before the element is dropped";
         ++drops;
         return true;
@@ -1469,9 +1494,9 @@ TEST_F(NotationViewInputControllerTests, Drop_NeedsConfirmation_AnotherDragIsNot
     EXPECT_CALL(*m_interaction, startDropSingle(_)).Times(0);
 
     //! [WHEN] Another element is dragged into the view...
-    m_dragMimeData.setData(engraving::mimeSymbolFormat, QByteArray("B"));
-    QDragEnterEvent enterEvent(QPoint(100, 100), Qt::CopyAction, &m_dragMimeData, Qt::LeftButton, Qt::NoModifier);
-    m_controller->dragEnterEvent(&enterEvent);
+    m_dragMimeData->setData(engraving::mimeSymbolFormat, muse::ByteArray("B"));
+    DragDropEvent enterEvent = make_dragEvent(m_dragMimeData);
+    m_controller->dragEnterEvent(enterEvent);
 
     //! [THEN] ...it is ignored
     EXPECT_FALSE(enterEvent.isAccepted());
@@ -1516,8 +1541,10 @@ TEST_F(NotationViewInputControllerTests, Drop_InstrumentChange_UserChoosesAnInst
     int drops = 0;
     int endedDrops = 0;
     ON_CALL(*m_interaction, dropSingle(_, _, _))
-    .WillByDefault([&drops, &endedDrops](const muse::PointF&, Qt::KeyboardModifiers, const std::optional<InstrumentTemplate>& instrument) {
-        EXPECT_EQ(endedDrops, 0) << "the drop is not ended before the element is dropped";
+    .WillByDefault([&drops, &endedDrops](const muse::PointF&, engraving::KeyboardModifiers,
+                                         const std::optional<InstrumentTemplate>& instrument) {
+        EXPECT_EQ(endedDrops,
+                  0) << "the drop is not ended before the element is dropped";
         EXPECT_TRUE(instrument.has_value()) << "an instrument change is dropped with the chosen instrument";
         EXPECT_EQ(instrument.value_or(InstrumentTemplate()).id, u"flute");
         ++drops;
@@ -1613,7 +1640,7 @@ TEST_F(NotationViewInputControllerTests, Drop_InstrumentChangeNeedsConfirmation_
 
     int drops = 0;
     ON_CALL(*m_interaction, dropSingle(_, _, _))
-    .WillByDefault([&drops](const muse::PointF&, Qt::KeyboardModifiers, const std::optional<InstrumentTemplate>& instrument) {
+    .WillByDefault([&drops](const muse::PointF&, engraving::KeyboardModifiers, const std::optional<InstrumentTemplate>& instrument) {
         EXPECT_EQ(instrument.value_or(InstrumentTemplate()).id, u"flute");
         ++drops;
         return true;
@@ -1663,6 +1690,53 @@ TEST_F(NotationViewInputControllerTests, Drop_InstrumentChangeNeedsConfirmation_
     EXPECT_EQ(endedDrops, 1);
 }
 
+TEST_F(NotationViewInputControllerTests, TripleClick_PressSoonAfterDoubleClickInTheText_SelectsAllText)
+{
+    //! [GIVEN] The text is being edited, the double click interval is long
+    ON_CALL(*m_interaction, isTextEditingStarted()).WillByDefault(Return(true));
+    ON_CALL(*m_notationViewConfiguration, doubleClickIntervalMs()).WillByDefault(Return(60000));
+
+    {
+        InSequence seq;
+
+        //! [THEN] The double click selects the word, the next press selects all the text
+        EXPECT_CALL(*m_interaction, selectText(mu::engraving::SelectTextType::Word)).Times(1);
+        EXPECT_CALL(*m_interaction, selectText(mu::engraving::SelectTextType::All)).Times(1);
+    }
+
+    //! [WHEN] Double click and then press
+    m_controller->mouseDoubleClickEvent(PointerEvent());
+    m_controller->mousePressEvent(make_mousePressEvent(engraving::LeftButton));
+}
+
+TEST_F(NotationViewInputControllerTests, TripleClick_PressAfterTheDoubleClickInterval_DoesNotSelectAllText)
+{
+    //! [GIVEN] The text is being edited, the double click interval is over at once
+    ON_CALL(*m_interaction, isTextEditingStarted()).WillByDefault(Return(true));
+    ON_CALL(*m_notationViewConfiguration, doubleClickIntervalMs()).WillByDefault(Return(0));
+
+    //! [GIVEN] Nothing is selected, the press goes the usual way
+    const std::vector<EngravingItem*> noElements;
+    ON_CALL(*m_selection, elements()).WillByDefault(ReturnRef(noElements));
+
+    //! [THEN] Only the double click selects the word
+    EXPECT_CALL(*m_interaction, selectText(mu::engraving::SelectTextType::Word)).Times(1);
+    EXPECT_CALL(*m_interaction, selectText(mu::engraving::SelectTextType::All)).Times(0);
+
+    //! [WHEN] Double click and then press
+    m_controller->mouseDoubleClickEvent(PointerEvent());
+    m_controller->mousePressEvent(make_mousePressEvent(engraving::LeftButton));
+}
+
+TEST_F(NotationViewInputControllerTests, TextCursorRect_TextIsNotEdited_ProvidesNothing)
+{
+    //! [GIVEN] The text is not being edited
+    ON_CALL(*m_interaction, isTextEditingStarted()).WillByDefault(Return(false));
+
+    //! [THEN] There is no cursor of the text
+    EXPECT_FALSE(m_controller->textCursorRect().has_value());
+}
+
 //! FontDaw (FD-226): a window's view and its input controller are deleted later (deleteLater) than
 //! the window's context, which BaseApplication::destroyContext removes at once. The controller's
 //! deinit() then runs with the context's services gone, and must not dereference them.
@@ -1706,7 +1780,7 @@ std::unique_ptr<NotationViewInputController> makeWindowController(IControlledVie
 {
     auto controller = std::make_unique<NotationViewInputController>(view, window.ctx);
     controller->configuration.set(std::make_shared<NiceMock<NotationConfigurationMock> >());
-    controller->uiConfiguration.set(std::make_shared<NiceMock<muse::ui::UiConfigurationMock> >());
+    controller->notationViewConfiguration.set(std::make_shared<NiceMock<NotationViewConfigurationMock> >());
     controller->projectSession.set(std::make_shared<NiceMock<project::ProjectSessionMock> >());
     return controller;
 }
@@ -1759,8 +1833,7 @@ TEST_F(NotationViewInputControllerTests, Hover_AfterTheContextIsDestroyed_DoesNo
     controller->init();
 
     ON_CALL(m_view, hoverGlowEnabled()).WillByDefault(Return(true));
-    QHoverEvent ev = makeHoverEvent();
-    controller->hoverMoveEvent(&ev);
+    controller->hoverMoveEvent(makeHoverEvent());
 
     window.destroy();
     ASSERT_TRUE(window.playback.expired());

@@ -1629,35 +1629,91 @@ TEST_F(Engraving_EditPartTests, MovePartsToSharedPart_MultiStaff_SkipsPart)
     delete score;
 }
 
-TEST_F(Engraving_EditPartTests, MovePartsToNewSharedPart_MovesAndCreates)
+TEST_F(Engraving_EditPartTests, MovePartsToSharedPartChangesScore_DetectsNewMembers)
 {
-    // [GIVEN] Flute, oboe and clarinet
-    MasterScore* score = createMasterScore({ u"flute", u"oboe", u"clarinet" });
+    // [GIVEN] Flute, piano and flute, the first flute in a shared part
+    MasterScore* score = createMasterScore({ u"flute", u"piano", u"flute" });
     ASSERT_EQ(score->parts().size(), 3u);
 
-    Part* flute = score->parts().at(0);
-    Part* oboe = score->parts().at(1);
-    Part* clarinet = score->parts().at(2);
+    Part* flute1 = score->parts().at(0);
+    Part* piano = score->parts().at(1);
+    Part* flute2 = score->parts().at(2);
 
-    // [WHEN] The clarinet and the flute are moved to a new shared part
     SharedPart* sharedPart = nullptr;
-    edit(score, [score, flute, clarinet, &sharedPart](Transaction& tx) {
-        sharedPart = EditPart::movePartsToNewSharedPart(tx, score, { clarinet, flute });
+    edit(score, [flute1, &sharedPart](Transaction& tx) {
+        sharedPart = EditStaveSharing::createSharedPart(tx, { flute1 });
+    });
+    ASSERT_TRUE(sharedPart);
+
+    // [THEN] Members, the shared part itself and parts that can't share staves change nothing
+    EXPECT_FALSE(EditPart::movePartsToSharedPartChangesScore({ flute1 }, sharedPart));
+    EXPECT_FALSE(EditPart::movePartsToSharedPartChangesScore({ sharedPart, piano }, sharedPart));
+    EXPECT_FALSE(EditPart::movePartsToSharedPartChangesScore({}, sharedPart));
+
+    // [THEN] A part that can join does
+    EXPECT_TRUE(EditPart::movePartsToSharedPartChangesScore({ flute1, flute2 }, sharedPart));
+
+    delete score;
+}
+
+TEST_F(Engraving_EditPartTests, MovePartsToNewSharedPart_MovesAndCreates)
+{
+    // [GIVEN] Two flutes, oboe and clarinet, stave sharing off
+    MasterScore* score = createMasterScore({ u"flute", u"flute", u"oboe", u"clarinet" });
+    ASSERT_EQ(score->parts().size(), 4u);
+    ASSERT_FALSE(score->style().styleB(Sid::enableStaveSharing));
+
+    Part* flute1 = score->parts().at(0);
+    Part* flute2 = score->parts().at(1);
+    Part* oboe = score->parts().at(2);
+    Part* clarinet = score->parts().at(3);
+
+    // [WHEN] The clarinet and the first flute are moved to a new shared part
+    SharedPart* sharedPart = nullptr;
+    edit(score, [score, flute1, clarinet, &sharedPart](Transaction& tx) {
+        sharedPart = EditPart::movePartsToNewSharedPart(tx, score, { clarinet, flute1 });
     });
 
-    // [THEN] The clarinet is after the flute, and both are in the new shared part, before them
+    // [THEN] Stave sharing is on, the clarinet is after the first flute, and both are in the new shared part, before them
+    // [THEN] The second flute stays out of any shared part
     ASSERT_TRUE(sharedPart);
-    EXPECT_EQ(score->parts(), std::vector<Part*>({ sharedPart, flute, clarinet, oboe }));
-    EXPECT_EQ(sharedPart->originParts(), std::vector<Part*>({ flute, clarinet }));
+    EXPECT_TRUE(score->style().styleB(Sid::enableStaveSharing));
+    EXPECT_EQ(score->parts(), std::vector<Part*>({ sharedPart, flute1, clarinet, flute2, oboe }));
+    EXPECT_EQ(sharedPart->originParts(), std::vector<Part*>({ flute1, clarinet }));
     EXPECT_EQ(sharedPart->nstaves(), 2u);
+    EXPECT_EQ(score->sharedParts().size(), 1u);
+    EXPECT_FALSE(flute2->sharedPart());
 
     // [WHEN] Undo once
     undo(score);
 
-    // [THEN] The order is restored and the shared part is gone
-    EXPECT_EQ(score->parts(), std::vector<Part*>({ flute, oboe, clarinet }));
-    EXPECT_FALSE(flute->sharedPart());
+    // [THEN] The order is restored, the shared part is gone and stave sharing is off again
+    EXPECT_EQ(score->parts(), std::vector<Part*>({ flute1, flute2, oboe, clarinet }));
+    EXPECT_FALSE(flute1->sharedPart());
     EXPECT_FALSE(clarinet->sharedPart());
+    EXPECT_FALSE(score->style().styleB(Sid::enableStaveSharing));
+
+    delete score;
+}
+
+TEST_F(Engraving_EditPartTests, MovePartsToNewSharedPart_NoSharableParts_KeepsSharingOff)
+{
+    // [GIVEN] Piano, stave sharing off
+    MasterScore* score = createMasterScore({ u"piano" });
+    ASSERT_EQ(score->parts().size(), 1u);
+
+    Part* piano = score->parts().at(0);
+
+    // [WHEN] The piano is moved to a new shared part
+    SharedPart* sharedPart = nullptr;
+    edit(score, [score, piano, &sharedPart](Transaction& tx) {
+        sharedPart = EditPart::movePartsToNewSharedPart(tx, score, { piano });
+    });
+
+    // [THEN] No shared part is created, and stave sharing stays off
+    EXPECT_FALSE(sharedPart);
+    EXPECT_FALSE(score->style().styleB(Sid::enableStaveSharing));
+    EXPECT_EQ(score->parts(), std::vector<Part*>({ piano }));
 
     delete score;
 }
@@ -1995,6 +2051,137 @@ TEST_F(Engraving_EditPartTests, SetParts_ExistingParts_ReordersThem)
     EXPECT_EQ(parts.at(1)->nstaves(), 1u);
     ASSERT_EQ(score->nstaves(), 3u);
     EXPECT_EQ(score->staff(2)->part(), flute);
+
+    delete score;
+}
+
+TEST_F(Engraving_EditPartTests, SetParts_Tablature_AddsTablatureVersion)
+{
+    // [GIVEN] A flute
+    MasterScore* score = createMasterScore({ u"flute" });
+    Part* flute = score->parts().front();
+
+    // [WHEN] A classical guitar is added as tablature
+    edit(score, [score, flute](Transaction& tx) {
+        const std::vector<EditPart::PartEntry> entries {
+            { flute, nullptr, false },
+            { nullptr, searchTemplate(u"guitar-nylon"), false, TablatureOption::Tablature },
+        };
+        EditPart::setParts(tx, score, entries, score->scoreOrder());
+    });
+
+    // [THEN] Its tablature version is added instead: one tablature staff
+    ASSERT_EQ(instrumentIds(score), InstrumentIds({ u"flute", u"guitar-nylon-tablature" }));
+    const Part* guitar = score->parts().at(1);
+    ASSERT_EQ(guitar->nstaves(), 1u);
+    EXPECT_TRUE(guitar->staff(0)->isTabStaff(Fraction(0, 1)));
+
+    delete score;
+}
+
+TEST_F(Engraving_EditPartTests, SetParts_TablatureNextToTablature_NumbersBoth)
+{
+    // [GIVEN] An unnumbered classical guitar tablature
+    MasterScore* score = createMasterScore({ u"guitar-nylon-tablature" });
+    const std::vector<Part*>& parts = score->parts();
+    ASSERT_EQ(parts.size(), 1u);
+
+    Part* existing = parts.at(0);
+
+    // [WHEN] Another classical guitar is added as tablature
+    edit(score, [score, existing](Transaction& tx) {
+        const std::vector<EditPart::PartEntry> entries {
+            { existing, nullptr, false },
+            { nullptr, searchTemplate(u"guitar-nylon"), false, TablatureOption::Tablature },
+        };
+        EditPart::setParts(tx, score, entries, score->scoreOrder());
+    });
+
+    // [THEN] They're numbered 1 and 2
+    ASSERT_EQ(instrumentIds(score), InstrumentIds({ u"guitar-nylon-tablature", u"guitar-nylon-tablature" }));
+    EXPECT_EQ(parts.at(0), existing);
+    EXPECT_EQ(existing->number(), 1);
+    EXPECT_EQ(parts.at(1)->number(), 2);
+
+    delete score;
+}
+
+TEST_F(Engraving_EditPartTests, SetParts_TablatureNextToNotation_NumbersNeither)
+{
+    // [GIVEN] An unnumbered classical guitar
+    MasterScore* score = createMasterScore({ u"guitar-nylon" });
+    const std::vector<Part*>& parts = score->parts();
+    ASSERT_EQ(parts.size(), 1u);
+
+    Part* existing = parts.at(0);
+
+    // [WHEN] Another classical guitar is added as tablature
+    edit(score, [score, existing](Transaction& tx) {
+        const std::vector<EditPart::PartEntry> entries {
+            { existing, nullptr, false },
+            { nullptr, searchTemplate(u"guitar-nylon"), false, TablatureOption::Tablature },
+        };
+        EditPart::setParts(tx, score, entries, score->scoreOrder());
+    });
+
+    // [THEN] They're different instruments: neither is numbered
+    ASSERT_EQ(instrumentIds(score), InstrumentIds({ u"guitar-nylon", u"guitar-nylon-tablature" }));
+    EXPECT_EQ(parts.at(0), existing);
+    EXPECT_EQ(existing->number(), 0);
+    EXPECT_EQ(parts.at(1)->number(), 0);
+
+    delete score;
+}
+
+TEST_F(Engraving_EditPartTests, SetParts_TablatureAndNotation_AddsLinkedTablatureStaff)
+{
+    // [GIVEN] A flute
+    MasterScore* score = createMasterScore({ u"flute" });
+    Part* flute = score->parts().front();
+
+    // [WHEN] A classical guitar is added as tablature and notation
+    edit(score, [score, flute](Transaction& tx) {
+        const std::vector<EditPart::PartEntry> entries {
+            { flute, nullptr, false },
+            { nullptr, searchTemplate(u"guitar-nylon"), false, TablatureOption::TablatureAndNotation },
+        };
+        EditPart::setParts(tx, score, entries, score->scoreOrder());
+    });
+
+    // [THEN] It has its notation staff, and a tablature staff linked to it
+    ASSERT_EQ(instrumentIds(score), InstrumentIds({ u"flute", u"guitar-nylon" }));
+    const Part* guitar = score->parts().at(1);
+    ASSERT_EQ(guitar->nstaves(), 2u);
+
+    Staff* notation = guitar->staff(0);
+    Staff* tablature = guitar->staff(1);
+    EXPECT_FALSE(notation->isTabStaff(Fraction(0, 1)));
+    EXPECT_TRUE(tablature->isTabStaff(Fraction(0, 1)));
+    EXPECT_TRUE(tablature->isLinked(notation));
+
+    delete score;
+}
+
+TEST_F(Engraving_EditPartTests, SetParts_TablatureOption_WithoutTablatureVersion_AddsNotation)
+{
+    // [GIVEN] A flute
+    MasterScore* score = createMasterScore({ u"flute" });
+    Part* flute = score->parts().front();
+
+    // [WHEN] A violin, which has no tablature version, is added as tablature and notation
+    edit(score, [score, flute](Transaction& tx) {
+        const std::vector<EditPart::PartEntry> entries {
+            { flute, nullptr, false },
+            { nullptr, searchTemplate(u"violin"), false, TablatureOption::TablatureAndNotation },
+        };
+        EditPart::setParts(tx, score, entries, score->scoreOrder());
+    });
+
+    // [THEN] It's added as notation only
+    ASSERT_EQ(instrumentIds(score), InstrumentIds({ u"flute", u"violin" }));
+    const Part* violin = score->parts().at(1);
+    ASSERT_EQ(violin->nstaves(), 1u);
+    EXPECT_FALSE(violin->staff(0)->isTabStaff(Fraction(0, 1)));
 
     delete score;
 }

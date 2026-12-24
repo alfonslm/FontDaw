@@ -167,7 +167,7 @@ PlayedBeatMap PlayedBeatMap::build(const std::vector<TempoTimePoint>& tempoPoint
 
     PlayedBeatMap map;
     std::map<size_t, int> hiddenByMeasure;
-    double leadingPauseSecs = 0.0; // nominal; a pause on the first tick gets no beats, but its time is kept
+    double leadingPauseSecs = 0.0; // a pause on the first tick gets no beats, but its time is kept
 
     // The tempo in force before a point's tick: that of the last point at a smaller utick
     bool haveCurrent = false;
@@ -213,8 +213,9 @@ PlayedBeatMap PlayedBeatMap::build(const std::vector<TempoTimePoint>& tempoPoint
         const int gap = gapTicks(point.pause, sizingBps, beatTicks(measures[measureIdx].timeSig));
         const int start = map.playedTick(utick);
 
-        setTempoAt(map.m_tempo, start, static_cast<double>(gap) / Constants::DIVISION / point.pause * mult);
-        map.m_hidden.push_back({ utick, start, gap, point.pause / mult });
+        //! A pause is not scaled by the speed (upstream's TempoTimeline since 4d2f257836)
+        setTempoAt(map.m_tempo, start, static_cast<double>(gap) / Constants::DIVISION / point.pause);
+        map.m_hidden.push_back({ utick, start, gap, point.pause });
         setTempoAt(map.m_tempo, start + gap, point.bps * mult);
 
         hiddenByMeasure[measureIdx] += gap;
@@ -226,7 +227,7 @@ PlayedBeatMap PlayedBeatMap::build(const std::vector<TempoTimePoint>& tempoPoint
         map.m_tempo.insert(map.m_tempo.begin(), first);
     }
 
-    map.m_tempo.front().secs = leadingPauseSecs / mult;
+    map.m_tempo.front().secs = leadingPauseSecs;
     for (size_t i = 1; i < map.m_tempo.size(); ++i) {
         const TempoPoint& prev = map.m_tempo[i - 1];
         map.m_tempo[i].secs = prev.secs + double(map.m_tempo[i].tick - prev.tick) / (Constants::DIVISION * prev.bps);

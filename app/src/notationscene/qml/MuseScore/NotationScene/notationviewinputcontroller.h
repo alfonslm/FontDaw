@@ -21,6 +21,10 @@
  */
 #pragma once
 
+#include <chrono>
+#include <optional>
+#include <vector>
+
 #include <QTimer>
 #include <QtEvents>
 
@@ -37,21 +41,21 @@
 #include "notation/inotationplayback.h"
 #include "notation/inotationconfiguration.h"
 #include "notation/inotationcontextconfiguration.h"
+#include "notation/view/viewtypes.h"
+#include "notation/view/inotationviewconfiguration.h"
+#include "notation/view/outgoingdrag.h"
+#include "notation/view/viewcursor.h"
 #include "notation/types/viewmode.h"
 
 #include "notation/inotationcommandscontroller.h"
-#include "notationscene/iselectinstrumentscenario.h"
+#include "notation/iselectinstrumentscenario.h"
 
 #include "playback/iplaybackcontroller.h"
 
 #include "global/iglobalconfiguration.h"
-#include "ui/idragcontroller.h"
-#include "ui/iuiconfiguration.h"
 #include "rcommand/icommanddispatcher.h"
 
 #include "abstractelementpopupmodel.h"
-
-class QQuickItem;
 
 namespace mu::notation {
 class IControlledView
@@ -74,7 +78,6 @@ public:
     virtual void setScaling(qreal scaling, const muse::PointF& pos, bool overrideZoomType = true) = 0;
 
     virtual muse::PointF toLogical(const muse::PointF& p) const = 0;
-    virtual muse::PointF toLogical(const QPointF& p) const = 0;
     virtual muse::PointF fromLogical(const muse::PointF& r) const = 0;
     virtual muse::RectF fromLogical(const muse::RectF& r) const = 0;
 
@@ -83,7 +86,7 @@ public:
     // FontDaw (FD-156): whether the hover glow (and so the hover tracking) is on
     virtual bool hoverGlowEnabled() const = 0;
 
-    virtual void showContextMenu(const ElementType& elementType, const QPointF& pos) = 0;
+    virtual void showContextMenu(const ElementType& elementType, const muse::PointF& pos) = 0;
     virtual void hideContextMenu() = 0;
 
     virtual void showSearch() = 0;
@@ -98,7 +101,11 @@ public:
     virtual INotationInteractionPtr notationInteraction() const = 0;
     virtual INotationPlaybackPtr notationPlayback() const = 0;
 
-    virtual QQuickItem* asItem() = 0;
+    virtual void setViewCursor(ViewCursor cursor) = 0;
+
+    virtual void startOutgoingDrag(const OutgoingDrag& drag, const muse::PointF& hotSpot) = 0;
+    virtual bool isOutgoingDragStarted() const = 0;
+    virtual void endOutgoingDrag() = 0;
 
     virtual void scheduleRedraw(const muse::RectF& rect = muse::RectF()) = 0;
 };
@@ -112,19 +119,18 @@ bool secondaryPressKeepsSelection(const EngravingItem* hit, engraving::staff_idx
 // FontDaw (FD-166), owner's answer F, 20 November 2026: while playing, a secondary press that would
 // make a range selection (a bar, or Shift) keeps the current selection, since a range selection seeks and
 // resets the loop (PlaybackController::onSelectionChanged). Used by the press and by the ring's reopen path.
-bool secondaryPressWhilePlayingKeepsSelection(const EngravingItem* hit, Qt::KeyboardModifiers modifiers);
+bool secondaryPressWhilePlayingKeepsSelection(const EngravingItem* hit, engraving::KeyboardModifiers modifiers);
 
 class NotationViewInputController : public INotationViewController, public muse::Contextable, public muse::async::Asyncable
 {
 public:
     muse::GlobalInject<muse::IGlobalConfiguration> globalConfiguration;
     muse::GlobalInject<INotationConfiguration> configuration;
-    muse::GlobalInject<muse::ui::IUiConfiguration> uiConfiguration;
+    muse::GlobalInject<INotationViewConfiguration> notationViewConfiguration;
     muse::ContextInject<INotationContextConfiguration> contextConfiguration = { this };
     muse::ContextInject<muse::rcommand::ICommandDispatcher> commandDispatcher = { this };
     muse::ContextInject<playback::IPlaybackController> playbackController = { this };
     muse::ContextInject<project::IProjectSession> projectSession = { this };
-    muse::ContextInject<muse::ui::IDragController> dragController = { this };
     muse::ContextInject<muse::IInteractive> interactive = { this };
     muse::ContextInject<INotationCommandsController> commandsController = { this };
     muse::ContextInject<ISelectInstrumentsScenario> selectInstrumentScenario = { this };
@@ -171,28 +177,28 @@ public:
     bool readonly() const;
     void setReadonly(bool readonly);
 
-    void pinchToZoom(qreal scaleFactor, const QPointF& pos);
-    void wheelEvent(QWheelEvent* event);
-    void mousePressEvent(QMouseEvent* event);
-    void mouseMoveEvent(QMouseEvent* event);
-    void mouseReleaseEvent(QMouseEvent* event);
-    void mouseDoubleClickEvent(QMouseEvent* event);
-    void hoverMoveEvent(QHoverEvent* event);
-    void hoverLeaveEvent(QHoverEvent* event);
-    bool shortcutOverrideEvent(QKeyEvent* event);
-    void keyPressEvent(QKeyEvent* event);
-    void keyReleaseEvent(QKeyEvent* event);
-    void inputMethodEvent(QInputMethodEvent* event);
+    void pinchToZoom(qreal scaleFactor, const muse::PointF& pos);
+    void wheelEvent(const WheelEvent& event);
+    void mousePressEvent(const PointerEvent& event);
+    void mouseMoveEvent(const PointerEvent& event);
+    void mouseReleaseEvent(const PointerEvent& event);
+    void mouseDoubleClickEvent(const PointerEvent& event);
+    void hoverMoveEvent(const HoverEvent& event);
+    void hoverLeaveEvent(const HoverEvent& event);
+    bool shortcutOverrideEvent(const KeyEvent& event);
+    void keyPressEvent(KeyEvent& event);
+    void keyReleaseEvent(KeyEvent& event);
+    void inputMethodEvent(InputMethodEvent& event);
 
-    bool canHandleInputMethodQuery(Qt::InputMethodQuery query) const;
-    QVariant inputMethodQuery(Qt::InputMethodQuery query) const;
+    //! The cursor of the edited text in the view coordinates, if the text is being edited
+    std::optional<muse::RectF> textCursorRect() const;
 
     bool ignoreNextMouseContextMenuEvent() const { return m_ignoreNextMouseContextMenuEvent; }
 
-    void dragEnterEvent(QDragEnterEvent* event);
-    void dragLeaveEvent(QDragLeaveEvent* event);
-    void dragMoveEvent(QDragMoveEvent* event);
-    void dropEvent(QDropEvent* event);
+    void dragEnterEvent(DragDropEvent& event);
+    void dragLeaveEvent();
+    void dragMoveEvent(DragDropEvent& event);
+    void dropEvent(DragDropEvent& event);
 
     ElementType selectionType() const;
     muse::PointF selectionElementPos() const;
@@ -213,7 +219,7 @@ public:
     void freezeHoverOnPress();
     //! The select step of a secondary press at viewPos, without a real event. This IS a press (it sets the
     //! hit context as mousePressEvent does); it only selects, the platform's context-menu event opens the menu
-    void selectForSecondaryClickAt(const QPointF& viewPos);
+    void selectForSecondaryClickAt(const muse::PointF& viewPos, engraving::KeyboardModifiers modifiers = {});
 
 private:
     INotationPtr currentNotation() const;
@@ -225,19 +231,19 @@ private:
     void doZoomToPageWidth();
     void doZoomToWholePage();
     void doZoomToTwoPages();
-    int currentZoomIndex() const;
+    size_t currentZoomIndex() const;
     int currentZoomPercentage() const;
     muse::PointF findZoomFocusPoint() const;
     void doSetZoom(int zoomPercentage, const muse::PointF& pos);
-    qreal scalingFromZoomPercentage(int zoomPercentage) const;
-    int zoomPercentageFromScaling(qreal scaling) const;
+    double scalingFromZoomPercentage(int zoomPercentage) const;
+    int zoomPercentageFromScaling(double scaling) const;
 
     void moveScreen(int direction);
     void movePage(int direction);
 
     void setScaling(qreal scaling, const muse::PointF& pos = muse::PointF(), bool overrideZoomType = true);
 
-    void startDragElements(ElementType elementsType, const muse::PointF& elementsOffset);
+    void startDragElements(ElementType elementsType, const muse::PointF& elementsOffset, engraving::KeyboardModifiers modifiers);
 
     void updateShadowNotePopupVisibility(bool forceHide = false);
 
@@ -245,34 +251,35 @@ private:
 
     struct ClickContext {
         muse::PointF logicClickPos;
-        const QMouseEvent* event = nullptr;
+        const PointerEvent* event = nullptr;
         mu::engraving::EngravingItem* hitElement = nullptr;
         mu::engraving::staff_idx_t hitStaff = muse::nidx;
         bool isHitGrip = false;
     };
 
-    void handleClickInNoteInputMode(QMouseEvent* event);
+    void handleClickInNoteInputMode(const PointerEvent& event);
     bool mousePress_considerGrip(const ClickContext& ctx); // returns true if event is consumed
     bool mousePress_considerDragOutgoingElement(const ClickContext& ctx);
     void mousePress_considerSelect(const ClickContext& ctx);
     void mousePress_seekSelection(const ClickContext& ctx);
-    void cycleOverlappingHitElements(const std::vector<EngravingItem*>& hitElements, staff_idx_t hitStaffIndex);
+    void cycleOverlappingHitElements(const std::vector<EngravingItem*>& hitElements, staff_idx_t hitStaffIndex,
+                                     engraving::KeyboardModifiers modifiers);
     bool mousePress_considerDragOutgoingRange(const ClickContext& ctx);
     bool mousePress_considerStartPasteRangeOnRelease(const ClickContext& ctx);
     void handleLeftClick(const ClickContext& ctx);
     void handleRightClick();
-    void handleLeftClickRelease(const QPointF& releasePoint);
+    void handleLeftClickRelease(const muse::PointF& releasePoint);
 
     bool startTextEditingAllowed() const;
     void updateTextCursorPosition();
 
-    bool isAnchorEditingEvent(QKeyEvent* event) const;
+    bool isAnchorEditingEvent(const KeyEvent& event) const;
 
-    bool tryPercussionShortcut(QKeyEvent* event);
+    bool tryPercussionShortcut(const KeyEvent& event);
 
     IControlledView* m_view = nullptr;
 
-    QList<int> m_possibleZoomPercentages;
+    std::vector<int> m_possibleZoomPercentages;
 
     bool m_readonly = false;
 
@@ -281,7 +288,9 @@ private:
     //! the view is deleted, and deinit() must neither resolve through the gone context nor keep it alive
     std::weak_ptr<INotationCommandsController> m_registeredWithCommandsController;
     bool m_isCanvasDragged = false;
-    bool m_tripleClickPending = false;
+    bool isTripleClickPending() const;
+    std::chrono::steady_clock::time_point m_lastDoubleClickTime;
+    engraving::MouseButtons m_pressedButtons;
 
     struct MouseDownInfo {
         enum DragAction {
@@ -292,31 +301,24 @@ private:
             Nothing
         } dragAction = Other;
 
-        QPointF physicalBeginPoint;
+        muse::PointF physicalBeginPoint;
         muse::PointF logicalBeginPoint;
     } m_mouseDownInfo;
 
-    struct DragMoveEvent {
-        QPointF position;
-        Qt::KeyboardModifiers modifiers;
-        Qt::DropAction dropAction = Qt::DropAction::CopyAction;
-        QObject* source = nullptr;
-    };
-
-    bool dropEvent(const DragMoveEvent& event, const QMimeData* mimeData = nullptr);
-    bool dropSingle(const muse::PointF& pos, Qt::KeyboardModifiers modifiers);
+    bool doDrop(const DragDropEvent& event);
+    bool dropSingle(const muse::PointF& pos, engraving::KeyboardModifiers modifiers);
     void selectInstrumentForPendingDrop();
     void finishPendingDrop(bool drop, const std::optional<InstrumentTemplate>& instrument = std::nullopt);
 
     std::vector<int> pitchesBeingDragged() const;
 
-    DragMoveEvent m_lastDragMoveEvent;
+    DragDropEvent m_lastDragMoveEvent;
 
     //! NOTE The drop that waits for the user's answer
     struct PendingDrop {
         std::weak_ptr<INotationInteraction> interaction; // the notation may be closed while the user is asked
         muse::PointF pos;
-        Qt::KeyboardModifiers modifiers;
+        engraving::KeyboardModifiers modifiers;
     };
     std::optional<PendingDrop> m_pendingDrop;
 
@@ -329,10 +331,10 @@ private:
     bool m_ignoreNextMouseContextMenuEvent = false;
 
     // FontDaw (FD-156)
-    QPointF m_hoverViewPos;
+    muse::PointF m_hoverViewPos;
     bool m_hoverPosValid = false;
     bool m_hoverFrozen = false;
-    QPointF m_lastPressViewPos;
-    QTimer m_hoverTimer;
+    muse::PointF m_lastPressViewPos;
+    QTimer m_hoverTimer; // not muse::Timer: the tests read remainingTime(), which muse::Timer does not have
 };
 }

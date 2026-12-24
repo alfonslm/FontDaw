@@ -21,6 +21,8 @@
  */
 #pragma once
 
+#include <memory>
+
 #include "../iplayback.h"
 #include "global/async/asyncable.h"
 #include "global/types/retval.h"
@@ -135,6 +137,11 @@ private:
 
     ValCh<bool> m_inited;
 
+    //! FontDaw: the ContextInit request is sent under the global context, so
+    //! cancelAllRequests(ctxId()) in the destructor does not cancel its response; the handler
+    //! checks this token instead, so that a late answer does not use the freed object (FD-172)
+    std::shared_ptr<bool> m_lifetimeToken = std::make_shared<bool>(true);
+
     async::Channel<TrackId> m_trackAdded;
     async::Channel<TrackId> m_trackRemoved;
     async::Channel<TrackId, AudioSourceParams> m_sourceParamsChanged;
@@ -153,5 +160,12 @@ private:
 
     //! NOTE The receive streams are removed on the track removal, on the deinit all streams of the context are removed by the channel
     mutable std::map<TrackId, std::vector<rpc::StreamId> > m_trackStreams;
+
+    //! NOTE The sound tracks being saved, by the request id
+    struct SavingSoundTrack {
+        io::IODevice* dstDevice = nullptr;
+        Ret writeRet; // the first failure of writing to the destination
+    };
+    std::map<rpc::CallId, SavingSoundTrack> m_savingSoundTracks;
 };
 }

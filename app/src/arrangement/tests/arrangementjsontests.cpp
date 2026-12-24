@@ -82,6 +82,7 @@ ArrangementFileData sampleData()
     c2.sourceOffset = 1.0 / 3.0; // not exact in 6 decimals
     c2.length = 2.0;
     c2.muted = true;
+    c2.timeLeftBelow = true; // FD-124; c1 keeps the default (above), which is not written
     c2.sourceTempoBpm = 97.5;
 
     musical.clips = { c1, c2 };
@@ -121,6 +122,7 @@ void expectSameClip(const AudioClip& a, const AudioClip& b, TimeBase timeBase)
     EXPECT_EQ(a.fadeOut.length.raw(), b.fadeOut.length.raw()); // exact since FD-028 (FD-032)
     EXPECT_EQ(a.fadeOut.curve, b.fadeOut.curve);
     EXPECT_EQ(a.muted, b.muted);
+    EXPECT_EQ(a.timeLeftBelow, b.timeLeftBelow);
     EXPECT_DOUBLE_EQ(a.sourceTempoBpm, b.sourceTempoBpm);
 }
 }

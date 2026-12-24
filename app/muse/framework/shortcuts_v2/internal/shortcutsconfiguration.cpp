@@ -28,6 +28,8 @@
 
 #include "log.h"
 
+#include "fontdawpresets.h" // FontDaw (A2)
+
 using namespace muse;
 using namespace muse::shortcuts;
 
@@ -83,14 +85,7 @@ std::string ShortcutsConfiguration::defaultShortcutsName() const
 
 std::vector<std::string> ShortcutsConfiguration::availableShortcutsPresets() const
 {
-    std::vector<std::string> result;
-
-    ValList presets = m_config.value("command_shortcuts_presets").toList();
-    for (const Val& preset : presets) {
-        result.push_back(preset.toString());
-    }
-
-    return result;
+    return fontdaw::builtInIds(*this); // FontDaw (A2): entries may be objects {"id", "title", ...}
 }
 
 std::string ShortcutsConfiguration::currentShortcutsPresetName() const
@@ -126,4 +121,31 @@ io::path_t ShortcutsConfiguration::commandShortcutsUserAppDataPath(const std::st
 io::path_t ShortcutsConfiguration::commandShortcutsAppDataPath(const std::string& shortcutsName) const
 {
     return m_config.value("command_" + shortcutsName).toPath();
+}
+
+// FontDaw (shortcut work order v2, A2)
+std::vector<PresetInfo> ShortcutsConfiguration::builtInPresetInfos() const
+{
+    return fontdaw::parseBuiltInPresets(m_config.value("command_shortcuts_presets").toList());
+}
+
+bool ShortcutsConfiguration::isBaseHidden() const
+{
+    return m_config.value("command_shortcuts_hide_base").toBool();
+}
+
+io::path_t ShortcutsConfiguration::userPresetsDirPath() const
+{
+    return userShortcutsDirPath() + "/presets";
+}
+
+std::map<std::string, std::string> ShortcutsConfiguration::commandRenames() const
+{
+    std::map<std::string, std::string> renames;
+    for (const auto& [oldUri, newUri] : m_config.value("command_renames").toMap()) {
+        if (!oldUri.empty() && !newUri.toString().empty()) {
+            renames[oldUri] = newUri.toString();
+        }
+    }
+    return renames;
 }

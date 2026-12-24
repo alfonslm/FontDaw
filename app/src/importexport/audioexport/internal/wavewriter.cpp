@@ -28,11 +28,6 @@ using namespace muse;
 using namespace muse::audio;
 using namespace mu::iex::audioexport;
 
-Ret WaveWriter::write(notation::INotationPtr notation, io::IODevice& destinationDevice, const Options&)
-{
-    return doWriteAndWait(notation, destinationDevice, soundTrackFormat());
-}
-
 SoundTrackFormat WaveWriter::soundTrackFormat() const
 {
     return SoundTrackFormat {

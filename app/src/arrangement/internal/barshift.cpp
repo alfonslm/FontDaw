@@ -191,6 +191,14 @@ void BarShift::transactionAboutToCommit(Transaction&)
 
     std::vector<ClipStartTick> moves;
     for (const ClipAnchor& anchor : m_anchors) {
+        // S2: the clip's track can be gone in the same edit (its audio part was removed, and
+        // AudioPartRule, which runs first, removed the track); only clips still there move
+        const Track* track = arrangement->track(anchor.track);
+        const bool clipThere = track && std::any_of(track->clips.begin(), track->clips.end(),
+                                                    [&anchor](const AudioClip& c) { return c.id == anchor.clip; });
+        if (!clipThere) {
+            continue;
+        }
         const Fraction written = newWrittenTick(anchor);
         const Fraction played = writtenToPlayed(repeats, anchor.repeatSegment, written).reduced();
         if (played != anchor.playedTick) {

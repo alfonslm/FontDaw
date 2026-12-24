@@ -49,7 +49,7 @@ using namespace muse;
 using namespace mu::engraving;
 
 //---------------------------------------------------------
-//   FontDaw (FD-228): staff type changes in bars that leave the score
+//   FontDaw (FD-296 dangling-staff-types): staff type changes in bars that leave the score
 //    A StaffTypeChange points at its staff's StaffTypeList entry, which the staff owns. While its
 //    bar is out of the score (in the undo history, after a split, join or delete with
 //    moveStaffTypeChanges false), later edits can replace or erase that entry. So bars that leave
@@ -275,7 +275,7 @@ void InsertRemoveMeasures::insertMeasures()
         }
     }
 
-    // FontDaw (FD-228): changes in the bars that came back point at the staff's entry again
+    // FontDaw (FD-296): changes in the bars that came back point at the staff's entry again
     attachStaffTypeChanges(fm, lm);
 
     //
@@ -321,7 +321,7 @@ void InsertRemoveMeasures::removeMeasures()
     Fraction tick1 = fm->tick();
     Fraction tick2 = lm->endTick();
 
-    // FontDaw (FD-228): changes in the bars that leave keep a copy of their type (before entries move)
+    // FontDaw (FD-296): changes in the bars that leave keep a copy of their type (before entries move)
     detachStaffTypeChanges(fm, lm);
 
     // Snapshot before the structural edit below invalidates it

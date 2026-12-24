@@ -248,6 +248,9 @@ bool MStyle::readProperties(XmlReader& e)
             case P_TYPE::MEASURE_NUMBER_PLACEMENT:
                 set(idx, TConv::fromXml(e.readAsciiText(), MeasureNumberPlacement::ABOVE_SYSTEM));
                 break;
+            case P_TYPE::MEASURE_NUMBER_AVOIDANCE:
+                set(idx, TConv::fromXml(e.readAsciiText(), MeasureNumberAvoidance::FIT_IN_GAPS));
+                break;
             case P_TYPE::INSTRUMENT_NAMES_ALIGN:
                 set(idx, TConv::fromXml(e.readAsciiText(), InstrumentNamesAlign::RIGHT_RIGHT));
                 break;
@@ -348,11 +351,12 @@ void MStyle::applyCompatStyleVals(int mscVersion)
     if (mscVersion < 500) {
         set(Sid::windsNameByGroup, false);
         set(Sid::vocalsNameByGroup, false);
-        set(Sid::maskSlurs, false);
-        set(Sid::maskTies, false);
+        set(Sid::maskSlursOverSignatures, false);
+        set(Sid::maskTiesOverSignatures, false);
         set(Sid::dashBarWidth, value(Sid::barWidth));
         set(Sid::lyricsStackingOrder, int(LyricsStackingOrder::LYRICS_AFTER_PEDALS));
         set(Sid::bendAlign, Align(AlignH::LEFT, AlignV::TOP));  // pre-5.0 this had no effect but was set incorrectly
+        set(Sid::measureNumberAvoidance, MeasureNumberAvoidance::MOVE_CLEAR);
     }
 
     if (mscVersion < 470) {
@@ -488,6 +492,10 @@ void MStyle::read(XmlReader& e, compat::ReadChordListHook* readChordListHook, in
             set(Sid::minStaffSpread, Spatium(e.readDouble()));
         } else if (tag == "maxSpreadSpread") { // pre-4.4 typo
             set(Sid::maxStaffSpread, Spatium(e.readDouble()));
+        } else if (tag == "maskSlurs") { // FontDaw: the name in files of FontDaw 0.1.0 to 0.1.2 (upstream's 7b2fc5928b)
+            set(Sid::maskSlursOverSignatures, e.readBool());
+        } else if (tag == "maskTies") { // FontDaw: likewise
+            set(Sid::maskTiesOverSignatures, e.readBool());
         } else if (tag == "beamDistance") { // beamDistance maps to useWideBeams in 4.0
             set(Sid::useWideBeams, e.readDouble() > 0.75);
         } else if (tag == "hairpinWidth") { // pre-4.4 typo
@@ -808,6 +816,8 @@ void MStyle::save(XmlWriter& xml, bool optimize)
             xml.tag(st.xmlName, TConv::toXml(value(idx).value<RepeatPlayCountPreset>()));
         } else if (P_TYPE::MEASURE_NUMBER_PLACEMENT == type) {
             xml.tag(st.xmlName, TConv::toXml(value(idx).value<MeasureNumberPlacement>()));
+        } else if (P_TYPE::MEASURE_NUMBER_AVOIDANCE == type) {
+            xml.tag(st.xmlName, TConv::toXml(value(idx).value<MeasureNumberAvoidance>()));
         } else if (P_TYPE::INSTRUMENT_NAMES_ALIGN == type) {
             xml.tag(st.xmlName, TConv::toXml(value(idx).value<InstrumentNamesAlign>()));
         } else if (P_TYPE::INSTRUMENT_NAMES_FORMAT == type) {

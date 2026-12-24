@@ -30,6 +30,7 @@ MenuButton {
     id: root
 
     signal addInstrumentRequested()
+    signal addAudioTrackRequested()
     signal addSystemMarkingsRequested()
 
     property bool addSystemMarkingsAvailable: true
@@ -46,6 +47,8 @@ MenuButton {
 
     menuModel: [
         { id: "ADD_INSTRUMENT", title: qsTrc("layoutpanel", "New instrument")  },
+        // FontDaw S2: an empty audio track below the selected row (a menu item only, no shortcut)
+        { id: "ADD_AUDIO_TRACK", title: qsTrc("layoutpanel", "Audio track"), icon: IconCode.WAVEFORM },
         {},
         { id: "ADD_SYSTEM_MARKINGS", title: qsTrc("layoutpanel", "System markings (tempo, rehearsal marks, etc.)"), enabled: root.addSystemMarkingsAvailable },
     ]
@@ -54,6 +57,9 @@ MenuButton {
         switch(itemId) {
         case "ADD_INSTRUMENT":
             root.addInstrumentRequested()
+            break;
+        case "ADD_AUDIO_TRACK":
+            root.addAudioTrackRequested()
             break;
         case "ADD_SYSTEM_MARKINGS":
             root.addSystemMarkingsRequested()

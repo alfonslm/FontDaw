@@ -105,6 +105,14 @@ SpannerSegment* SlurTieLayout::layoutSystem(Slur* item, System* system, LayoutCo
     }
     slurSegment->setSpannerSegmentType(sst);
 
+    // FontDaw (FD-316 slur-unshown-voice): the test above is for the first system only. A slur without a start or an end has
+    // no position in the systems after it either
+    if (!item->startCR() || !item->endCR()) {
+        LOGD("Slur::layout(): track %zu-%zu tick %d-%d null anchor",
+             item->track(), item->track2(), item->tick().ticks(), item->tick2().ticks());
+        return slurSegment;
+    }
+
     SlurTiePos sPos;
     slurPos(item, &sPos, ctx);
     PointF p1, p2;

@@ -48,6 +48,7 @@
 #include "notation/inotationpainting.h"
 #include "notation/internal/notation.h"
 #include "notation/tests/mocks/notationconfigurationmock.h"
+#include "notationscene/qml/MuseScore/NotationScene/tests/mocks/notationviewconfigurationmock.h"
 
 using namespace ::testing;
 using namespace muse;
@@ -92,6 +93,8 @@ protected:
         m_iocCtx = std::make_shared<modularity::Context>(TEST_CONTEXT_ID);
         m_configuration = std::make_shared<NiceMock<NotationConfigurationMock> >();
         modularity::globalIoc()->registerExport<INotationConfiguration>(TEST_MODULE, m_configuration);
+        m_viewConfiguration = std::make_shared<NiceMock<NotationViewConfigurationMock> >();
+        modularity::globalIoc()->registerExport<INotationViewConfiguration>(TEST_MODULE, m_viewConfiguration);
         modularity::ioc(m_iocCtx)->registerExport<muse::ui::IUiContextConfiguration>(
             TEST_MODULE, std::make_shared<ScreenshotUiContextConfiguration>());
         modularity::ioc(m_iocCtx)->registerExport<IEngravingContextConfiguration>(
@@ -113,6 +116,7 @@ protected:
         m_notation.reset();
         m_score.reset();
         modularity::globalIoc()->unregister<INotationConfiguration>(TEST_MODULE);
+        modularity::globalIoc()->unregister<INotationViewConfiguration>(TEST_MODULE);
         modularity::removeIoC(m_iocCtx);
     }
 
@@ -126,10 +130,10 @@ protected:
     void shoot(const Theme& theme, const RectF& canvasRect, const QString& file)
     {
         ASSERT_FALSE(m_dir.isEmpty()) << "set FONTDAW_SCREENSHOT_DIR";
-        ON_CALL(*m_configuration, shouldInvertScore()).WillByDefault(Return(theme.dark));
-        ON_CALL(*m_configuration, foregroundUseColor()).WillByDefault(Return(true));
-        ON_CALL(*m_configuration, foregroundColor()).WillByDefault(Return(theme.page));
-        ON_CALL(*m_configuration, backgroundColor()).WillByDefault(Return(theme.background));
+        ON_CALL(*m_viewConfiguration, shouldInvertScore()).WillByDefault(Return(theme.dark));
+        ON_CALL(*m_viewConfiguration, foregroundUseColor()).WillByDefault(Return(true));
+        ON_CALL(*m_viewConfiguration, foregroundColor()).WillByDefault(Return(theme.page));
+        ON_CALL(*m_viewConfiguration, backgroundColor()).WillByDefault(Return(theme.background));
 
         constexpr int width = 1400;
         const double scale = width / canvasRect.width();
@@ -145,7 +149,7 @@ protected:
             transform.scale(scale, scale);
             transform.translate(-canvasRect.x(), -canvasRect.y());
             painter.setWorldTransform(transform);
-            m_notation->painting()->paintView(&painter, canvasRect, false, false);
+            m_notation->painting()->paintView(&painter, INotationPainting::ViewOptions { canvasRect, false, false });
             painter.endDraw();
         }
         QDir().mkpath(m_dir);
@@ -165,6 +169,7 @@ protected:
 
     modularity::ContextPtr m_iocCtx;
     std::shared_ptr<NotationConfigurationMock> m_configuration;
+    std::shared_ptr<NotationViewConfigurationMock> m_viewConfiguration; // 0.1.3: the view colours (upstream split)
     std::unique_ptr<MasterScore> m_score;
     std::shared_ptr<Notation> m_notation;
     QString m_dir;

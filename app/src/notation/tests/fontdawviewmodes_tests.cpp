@@ -53,6 +53,7 @@
 #include "notation/internal/notation.h"
 #include "notation/internal/notationpainting.h"
 #include "notation/tests/mocks/notationconfigurationmock.h"
+#include "notationscene/qml/MuseScore/NotationScene/tests/mocks/notationviewconfigurationmock.h"
 
 using namespace ::testing;
 using namespace muse;
@@ -112,6 +113,8 @@ protected:
         m_iocCtx = std::make_shared<modularity::Context>(TEST_CONTEXT_ID);
         m_configuration = std::make_shared<NiceMock<NotationConfigurationMock> >();
         modularity::globalIoc()->registerExport<INotationConfiguration>(TEST_MODULE, m_configuration);
+        m_viewConfiguration = std::make_shared<NiceMock<NotationViewConfigurationMock> >();
+        modularity::globalIoc()->registerExport<INotationViewConfiguration>(TEST_MODULE, m_viewConfiguration);
 
         m_uiConfiguration = std::make_shared<FakeUiContextConfiguration>();
         modularity::ioc(m_iocCtx)->registerExport<muse::ui::IUiContextConfiguration>(TEST_MODULE, m_uiConfiguration);
@@ -128,6 +131,7 @@ protected:
         m_notation.reset();
         m_score.reset();
         modularity::globalIoc()->unregister<INotationConfiguration>(TEST_MODULE);
+        modularity::globalIoc()->unregister<INotationViewConfiguration>(TEST_MODULE);
         modularity::removeIoC(m_iocCtx);
     }
 
@@ -142,6 +146,7 @@ protected:
 
     modularity::ContextPtr m_iocCtx;
     std::shared_ptr<NotationConfigurationMock> m_configuration;
+    std::shared_ptr<NotationViewConfigurationMock> m_viewConfiguration; // 0.1.3: the view colours (upstream split)
     std::shared_ptr<FakeUiContextConfiguration> m_uiConfiguration;
     std::shared_ptr<FakeEngravingContextConfiguration> m_engravingContextConfiguration;
     std::unique_ptr<MasterScore> m_score;
@@ -262,9 +267,9 @@ TEST(FontDaw_InvertedImagesTests, svgSizesComeInSteps)
 // hooks fill.
 TEST_F(FontDaw_ViewModeSwitchTests, outputLeavesTheHooksEmpty)
 {
-    ON_CALL(*m_configuration, shouldInvertScore()).WillByDefault(Return(true));
-    ON_CALL(*m_configuration, foregroundUseColor()).WillByDefault(Return(true));
-    ON_CALL(*m_configuration, foregroundColor()).WillByDefault(Return(QColor("#141416")));
+    ON_CALL(*m_viewConfiguration, shouldInvertScore()).WillByDefault(Return(true));
+    ON_CALL(*m_viewConfiguration, foregroundUseColor()).WillByDefault(Return(true));
+    ON_CALL(*m_viewConfiguration, foregroundColor()).WillByDefault(Return(QColor("#141416")));
 
     // a small PNG in a frame before the first measure
     QImage png(8, 8, QImage::Format_ARGB32);
@@ -308,7 +313,7 @@ TEST_F(FontDaw_ViewModeSwitchTests, outputLeavesTheHooksEmpty)
     // the control: the screen, in the Draft view in the dark theme, inverts the image
     {
         muse::draw::Painter painter(&target, "fontdaw_test_screen");
-        m_notation->painting()->paintView(&painter, RectF(), false, false);
+        m_notation->painting()->paintView(&painter, INotationPainting::ViewOptions { RectF(), false, false });
         painter.endDraw();
     }
     EXPECT_GE(images.count(), 1u);
@@ -399,9 +404,9 @@ TEST(FontDaw_ViewModesTests, draftCanvasColor)
 // Page view still clips at the page's edge
 TEST_F(FontDaw_ViewModeSwitchTests, draftViewDrawsContentBeyondThePage)
 {
-    ON_CALL(*m_configuration, foregroundUseColor()).WillByDefault(Return(true));
-    ON_CALL(*m_configuration, foregroundColor()).WillByDefault(Return(QColor("#f9f9f9")));
-    ON_CALL(*m_configuration, paperColor()).WillByDefault(Return(QColor("#f9f9f9")));
+    ON_CALL(*m_viewConfiguration, foregroundUseColor()).WillByDefault(Return(true));
+    ON_CALL(*m_viewConfiguration, foregroundColor()).WillByDefault(Return(QColor("#f9f9f9")));
+    ON_CALL(*m_viewConfiguration, paperColor()).WillByDefault(Return(QColor("#f9f9f9")));
 
     m_notation->painting()->setViewMode(ViewMode::FLOAT);
     const Page* page = m_score->pages().front();
@@ -432,7 +437,7 @@ TEST_F(FontDaw_ViewModeSwitchTests, draftViewDrawsContentBeyondThePage)
             transform.scale(scale, scale);
             transform.translate(-canvasRect.x(), -canvasRect.y());
             painter.setWorldTransform(transform);
-            m_notation->painting()->paintView(&painter, canvasRect, false, false);
+            m_notation->painting()->paintView(&painter, INotationPainting::ViewOptions { canvasRect, false, false });
             painter.endDraw();
         }
         const int firstRow = static_cast<int>((pageRect.bottom() - canvasRect.top()) * scale) + 4;
@@ -453,8 +458,8 @@ TEST_F(FontDaw_ViewModeSwitchTests, draftViewDrawsContentBeyondThePage)
 // element of a page), and again after an edit
 TEST_F(FontDaw_ViewModeSwitchTests, draftSheetsAreKeptUntilTheNextLayout)
 {
-    ON_CALL(*m_configuration, foregroundUseColor()).WillByDefault(Return(true));
-    ON_CALL(*m_configuration, foregroundColor()).WillByDefault(Return(QColor("#f9f9f9")));
+    ON_CALL(*m_viewConfiguration, foregroundUseColor()).WillByDefault(Return(true));
+    ON_CALL(*m_viewConfiguration, foregroundColor()).WillByDefault(Return(QColor("#f9f9f9")));
 
     m_notation->painting()->setViewMode(ViewMode::FLOAT);
     const auto* painting = static_cast<const NotationPainting*>(m_notation->painting().get());
@@ -462,7 +467,7 @@ TEST_F(FontDaw_ViewModeSwitchTests, draftSheetsAreKeptUntilTheNextLayout)
     QImage target(400, 400, QImage::Format_ARGB32_Premultiplied);
     auto paint = [&]() {
         muse::draw::Painter painter(&target, "fontdaw_test_cache");
-        m_notation->painting()->paintView(&painter, RectF(), false, false);
+        m_notation->painting()->paintView(&painter, INotationPainting::ViewOptions { RectF(), false, false });
         painter.endDraw();
     };
 

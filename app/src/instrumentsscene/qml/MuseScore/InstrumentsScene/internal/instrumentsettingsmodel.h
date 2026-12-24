@@ -46,6 +46,8 @@ class InstrumentSettingsModel : public QObject, public muse::async::Asyncable, p
 
     Q_PROPERTY(bool hasMultipleStaves READ hasMultipleStaves NOTIFY hasMultipleStavesChanged)
     Q_PROPERTY(bool isMainScore READ isMainScore NOTIFY isMainScoreChanged)
+    // FontDaw S2: an audio track's part (picture 2c): names and Number only
+    Q_PROPERTY(bool isAudioPart READ isAudioPart NOTIFY dataChanged)
 
     QML_ELEMENT
 
@@ -64,6 +66,7 @@ public:
     bool hasMultipleStaves() const;
 
     bool isMainScore() const;
+    bool isAudioPart() const;
 
 public slots:
     void setInstrumentName(const QString& name);
@@ -91,5 +94,6 @@ private:
     int m_hideWhenEmpty = 0; // AutoOnOff::AUTO
     bool m_hideStavesWhenIndividuallyEmpty = false;
     bool m_hasMultipleStaves = false;
+    bool m_isAudioPart = false;
 };
 }

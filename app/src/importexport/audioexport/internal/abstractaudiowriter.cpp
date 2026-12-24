@@ -58,22 +58,47 @@ bool AbstractAudioWriter::supportsUnitType(UnitType unitType) const
     return std::find(unitTypes.cbegin(), unitTypes.cend(), unitType) != unitTypes.cend();
 }
 
-Ret AbstractAudioWriter::write(INotationPtr, io::IODevice&, const Options& options)
+Ret AbstractAudioWriter::writeSync(INotationPtr notation, io::IODevice& dstDevice, const Options& options)
 {
-    IF_ASSERT_FAILED(unitTypeFromOptions(options) != UnitType::MULTI_PART) {
+    IF_ASSERT_FAILED(unitTypeFromOptions(options) == UnitType::PER_PART) {
         return Ret(Ret::Code::NotSupported);
     }
 
-    if (supportsUnitType(muse::value(options, OptionKey::UNIT_TYPE, Val(UnitType::PER_PAGE)).toEnum<UnitType>())) {
-        NOT_IMPLEMENTED;
-        return Ret(Ret::Code::NotImplemented);
+    //! NOTE Blocking variant, for the callers that can't wait asynchronously
+    bool isFinished = false;
+    Ret result;
+
+    doWriteAsync(notation, dstDevice, options, [&isFinished, &result](const Ret& ret) {
+        result = ret;
+        isFinished = true;
+    });
+
+    while (!isFinished) {
+        application()->processEvents();
+        QThread::yieldCurrentThread();
     }
 
-    NOT_SUPPORTED;
-    return Ret(Ret::Code::NotSupported);
+    return result;
 }
 
-Ret AbstractAudioWriter::writeList(const INotationPtrList&, io::IODevice&, const Options& options)
+async::Promise<Ret> AbstractAudioWriter::write(INotationPtr notation, io::IODevice& dstDevice, const Options& options)
+{
+    IF_ASSERT_FAILED(unitTypeFromOptions(options) == UnitType::PER_PART) {
+        return async::make_promise<Ret>([](auto resolve) {
+            return resolve(Ret(Ret::Code::NotSupported));
+        });
+    }
+
+    return async::make_promise<Ret>([this, notation, &dstDevice, options](auto resolve) {
+        doWriteAsync(notation, dstDevice, options, [resolve](const Ret& ret) {
+            (void)resolve(ret);
+        });
+
+        return async::Promise<Ret>::Result::unchecked();
+    });
+}
+
+Ret AbstractAudioWriter::writeListSync(const INotationPtrList&, io::IODevice&, const Options& options)
 {
     IF_ASSERT_FAILED(unitTypeFromOptions(options) == UnitType::MULTI_PART) {
         return Ret(Ret::Code::NotSupported);
@@ -90,10 +115,36 @@ Ret AbstractAudioWriter::writeList(const INotationPtrList&, io::IODevice&, const
 
 void AbstractAudioWriter::abort()
 {
-    muse::ContextInject<muse::audio::IPlayback> playback = { m_iocContext };
-    playback()->abortSavingAllSoundTracks();
+    if (m_iocContext) {
+        //! NOTE If the writing is still waiting for the audio system or the playback, it must not start later
+        muse::ContextInject<playback::IPlaybackController> playbackController = { m_iocContext };
+        startAudioController()->isAudioStartedChanged().disconnect(this);
+        playbackController()->playbackInitedChanged().disconnect(this);
+    }
+
+    //! FontDaw: nor after the audio tracks are loaded
+    if (m_waitingArrangement) {
+        m_waitingArrangement->isLoadedChanged().disconnect(this);
+        m_waitingArrangement = nullptr;
+    }
+
+    //! FontDaw: writeParts() waits for this
     m_writeRet = make_ret(Ret::Code::Cancel);
     m_isCompleted = true;
+
+    muse::ContextInject<muse::audio::IPlayback> playback = { m_iocContext };
+    playback()->abortSavingAllSoundTracks();
+
+    //! NOTE The engine settles the saving later, that must not touch what is going on then (e.g. the next write),
+    //! so the saving is finished here
+    ++m_writeId;
+
+    const Ret ret = make_ret(Ret::Code::Cancel);
+    if (m_isSaving) {
+        finishSaving(ret);
+    } else {
+        finish(ret);
+    }
 }
 
 muse::Progress* AbstractAudioWriter::progress()
@@ -101,66 +152,108 @@ muse::Progress* AbstractAudioWriter::progress()
     return &m_progress;
 }
 
-Ret AbstractAudioWriter::doWriteAndWait(INotationPtr notation,
-                                        io::IODevice& dstDevice,
-                                        const SoundTrackFormat& format,
-                                        const Options& options)
+void AbstractAudioWriter::whenReady(const std::function<bool()>& isReady, const std::function<async::Channel<bool>()>& changed,
+                                    const std::function<void()>& callback)
+{
+    if (isReady()) {
+        callback();
+        return;
+    }
+
+    //! NOTE The channel is not captured (only the way to get it), otherwise the callback would hold the channel that holds it,
+    //! and it would never be released if the channel doesn't notify (e.g. the writing is aborted)
+    changed().onReceive(this, [this, isReady, changed, callback](bool) {
+        if (!isReady()) {
+            return;
+        }
+
+        changed().disconnect(this);
+        callback();
+    }, Asyncable::Mode::SetReplace);
+}
+
+void AbstractAudioWriter::doWriteAsync(INotationPtr notation, io::IODevice& dstDevice, const Options& options,
+                                       const Finished& onFinished)
 {
     //! NOTE Temporary fix for the context injection
     m_iocContext = notation->iocContext();
 
+    //! NOTE Stored before waiting, so that abort() can complete the writing that has not started yet
+    m_onFinished = onFinished;
+    const uint64_t writeId = ++m_writeId;
+
     muse::ContextInject<playback::IPlaybackController> playbackController = { m_iocContext };
 
-    //! NOTE Waiting for the audio system to start if it is not already running
-    while (!startAudioController()->isAudioStarted()) {
-        application()->processEvents();
-        QThread::yieldCurrentThread();
-    }
+    //! NOTE Waiting for the audio system to start if it is not already running,
+    //! and then for the playback (tracks and duration), which loads asynchronously:
+    //! rendering before it is ready yields 0 tracks and 0 duration ("No audio to export")
+    auto start = [this, notation, &dstDevice, options, onFinished, writeId]() {
+        if (writeId != m_writeId) {
+            return;
+        }
 
-    //! NOTE Playback (tracks and duration) loads asynchronously; rendering before it is
-    //! ready yields 0 tracks and 0 duration ("No audio to export"). Wait for it first.
-    while (!playbackController()->isPlaybackInited()) {
-        application()->processEvents();
-        QThread::yieldCurrentThread();
-    }
+        muse::ContextInject<playback::IPlaybackController> controller = { m_iocContext };
+
+        controller()->setNotation(notation);
+        controller()->setIsExportingAudio(true);
+
+        SoundTrackFormat actualFormat = soundTrackFormat();
+
+        double leadingSilenceSec = muse::value(options, OptionKey::LEADING_SILENCE_SEC, Val(0.0)).toDouble();
+        actualFormat.leadingSilenceDuration = std::isfinite(leadingSilenceSec) ? secs_t(leadingSilenceSec) : secs_t(0.0);
+
+        double trailingSilenceSec = muse::value(options, OptionKey::TRAILING_SILENCE_SEC, Val(0.0)).toDouble();
+        actualFormat.trailingSilenceDuration = std::isfinite(trailingSilenceSec) ? secs_t(trailingSilenceSec) : secs_t(0.0);
+
+        const bool waitForCompletion = muse::value(options, OptionKey::WAIT_FOR_COMPLETION, Val(true)).toBool();
+        if (!waitForCompletion) {
+            m_onFinished = nullptr;
+        }
+
+        doWrite(dstDevice, actualFormat, writeId);
+
+        if (!waitForCompletion) {
+            onFinished(muse::make_ok());
+        }
+    };
 
     //! FontDaw: audio tracks (src/arrangement) are engine tracks of the same sequence, so the
     //! mixdown includes them (a part's export leaves them out, see PlaybackController::updateSoloMuteStates),
     //! and the exported length covers them (PlaybackController::totalPlayTime).
     //! They are added after the instruments: wait until the engine has them all.
-    muse::ContextInject<arrangement::IArrangementController> arrangementController = { m_iocContext };
-    while (arrangementController() && !arrangementController()->isLoaded()) {
-        application()->processEvents();
-        QThread::yieldCurrentThread();
+    auto startWhenArrangementLoaded = [this, start]() {
+        muse::ContextInject<arrangement::IArrangementController> arrangementController = { m_iocContext };
+        whenArrangementLoaded(arrangementController.get(), start);
+    };
+
+    whenReady([this]() { return startAudioController()->isAudioStarted(); },
+              [this]() { return startAudioController()->isAudioStartedChanged(); },
+              [this, playbackController, startWhenArrangementLoaded]() {
+        whenReady([playbackController]() { return playbackController()->isPlaybackInited(); },
+                  [playbackController]() { return playbackController()->playbackInitedChanged(); },
+                  startWhenArrangementLoaded);
+    });
+}
+
+//! FontDaw: calls the function now if there is no arrangement or it is loaded, otherwise when it is
+void AbstractAudioWriter::whenArrangementLoaded(const std::shared_ptr<arrangement::IArrangementController>& arrangementController,
+                                                const std::function<void()>& callback)
+{
+    if (!arrangementController || arrangementController->isLoaded()) {
+        callback();
+        return;
     }
 
-    m_isCompleted = false;
-    m_writeRet = muse::Ret();
-
-    playbackController()->setNotation(notation);
-    playbackController()->setIsExportingAudio(true);
-
-    SoundTrackFormat actualFormat = format;
-
-    double leadingSilenceSec = muse::value(options, OptionKey::LEADING_SILENCE_SEC, Val(0.0)).toDouble();
-    actualFormat.leadingSilenceDuration = std::isfinite(leadingSilenceSec)
-                                          ? static_cast<msecs_t>(leadingSilenceSec) : msecs_t(0);
-
-    double trailingSilenceSec = muse::value(options, OptionKey::TRAILING_SILENCE_SEC, Val(0.0)).toDouble();
-    actualFormat.trailingSilenceDuration = std::isfinite(trailingSilenceSec)
-                                           ? static_cast<msecs_t>(trailingSilenceSec) : msecs_t(0);
-
-    doWrite(dstDevice, actualFormat);
-
-    const bool waitForCompletion = muse::value(options, OptionKey::WAIT_FOR_COMPLETION, Val(true)).toBool();
-    if (waitForCompletion) {
-        while (!m_isCompleted) {
-            application()->processEvents();
-            QThread::yieldCurrentThread();
+    m_waitingArrangement = arrangementController;
+    arrangementController->isLoadedChanged().onNotify(this, [this, callback]() {
+        if (!m_waitingArrangement || !m_waitingArrangement->isLoaded()) {
+            return;
         }
-    }
 
-    return m_writeRet;
+        m_waitingArrangement->isLoadedChanged().disconnect(this);
+        m_waitingArrangement = nullptr;
+        callback();
+    }, Asyncable::Mode::SetReplace);
 }
 
 //! FontDaw: the Ret of a finished export: ok, with the peaks and what the format does with samples above full scale
@@ -173,7 +266,32 @@ Ret AbstractAudioWriter::successRet(const SoundTrackFormat& format, const std::v
     return ret;
 }
 
-void AbstractAudioWriter::doWrite(io::IODevice& dstDevice, const SoundTrackFormat& format)
+void AbstractAudioWriter::finish(const Ret& ret)
+{
+    Finished onFinished = std::move(m_onFinished);
+    m_onFinished = nullptr;
+
+    if (onFinished) {
+        onFinished(ret);
+    }
+}
+
+void AbstractAudioWriter::finishSaving(const Ret& ret)
+{
+    muse::ContextInject<playback::IPlaybackController> playbackController = { m_iocContext };
+    playbackController()->setIsExportingAudio(false);
+    playbackController()->setNotation(m_notationForRestore);
+
+    muse::ContextInject<muse::audio::IPlayback> playback = { m_iocContext };
+    playback()->saveSoundTrackProgressChanged().disconnect(this);
+
+    m_isSaving = false;
+    m_progress.finish(ret);
+
+    finish(ret);
+}
+
+void AbstractAudioWriter::doWrite(io::IODevice& dstDevice, const SoundTrackFormat& format, uint64_t writeId)
 {
     muse::ContextInject<muse::audio::IPlayback> playbackInj = { m_iocContext };
 
@@ -181,12 +299,6 @@ void AbstractAudioWriter::doWrite(io::IODevice& dstDevice, const SoundTrackForma
 
     muse::ContextInject<project::IProjectSession> projectSession = { m_iocContext };
     m_notationForRestore = projectSession()->currentNotation();
-
-    auto restorePlaybackState = [this]() {
-        muse::ContextInject<playback::IPlaybackController> playbackController = { m_iocContext };
-        playbackController()->setIsExportingAudio(false);
-        playbackController()->setNotation(m_notationForRestore);
-    };
 
     auto sendProgress = [this, processingOnlineSoundsMsg](int64_t current, int64_t total, SaveSoundTrackStage stage) {
         switch (stage) {
@@ -204,33 +316,37 @@ void AbstractAudioWriter::doWrite(io::IODevice& dstDevice, const SoundTrackForma
         }
     };
 
+    m_isSaving = true;
     m_progress.start();
 
     auto playback = playbackInj();
 
     playback->saveSoundTrackProgressChanged()
-    .onReceive(this, [sendProgress](int64_t current, int64_t total, SaveSoundTrackStage stage) {
+    .onReceive(this, [this, writeId, sendProgress](int64_t current, int64_t total, SaveSoundTrackStage stage) {
+        if (writeId != m_writeId) {
+            return;
+        }
+
         sendProgress(current, total, stage);
     });
 
     playback->saveSoundTrack(format, dstDevice)
-    .onResolve(this, [this, playback, restorePlaybackState, format](const SoundTrackResult& result) {
+    .onResolve(this, [this, writeId, format](const SoundTrackResult& result) {
+        if (writeId != m_writeId) {
+            return;
+        }
+
         LOGI() << "Successfully saved sound track";
 
-        restorePlaybackState();
-
-        m_writeRet = successRet(format, result.peaks);
-        m_isCompleted = true;
-        m_progress.finish(muse::make_ok());
-        playback->saveSoundTrackProgressChanged().disconnect(this);
+        //! FontDaw: the result carries the peaks (successRet)
+        finishSaving(successRet(format, result.peaks));
     })
-    .onReject(this, [this, playback, restorePlaybackState](int errorCode, const std::string& msg) {
-        restorePlaybackState();
+    .onReject(this, [this, writeId](int errorCode, const std::string& msg) {
+        if (writeId != m_writeId) {
+            return;
+        }
 
-        m_writeRet = Ret(errorCode, msg);
-        m_isCompleted = true;
-        m_progress.finish(make_ret(errorCode, msg));
-        playback->saveSoundTrackProgressChanged().disconnect(this);
+        finishSaving(make_ret(errorCode, msg));
     });
 }
 
@@ -341,12 +457,10 @@ Ret AbstractAudioWriter::writeParts(INotationPtr masterNotation, const PartExpor
     SoundTrackFormat actualFormat = soundTrackFormat();
 
     double leadingSilenceSec = muse::value(options, OptionKey::LEADING_SILENCE_SEC, Val(0.0)).toDouble();
-    actualFormat.leadingSilenceDuration = std::isfinite(leadingSilenceSec)
-                                          ? static_cast<msecs_t>(leadingSilenceSec) : msecs_t(0);
+    actualFormat.leadingSilenceDuration = std::isfinite(leadingSilenceSec) ? secs_t(leadingSilenceSec) : secs_t(0.0);
 
     double trailingSilenceSec = muse::value(options, OptionKey::TRAILING_SILENCE_SEC, Val(0.0)).toDouble();
-    actualFormat.trailingSilenceDuration = std::isfinite(trailingSilenceSec)
-                                           ? static_cast<msecs_t>(trailingSilenceSec) : msecs_t(0);
+    actualFormat.trailingSilenceDuration = std::isfinite(trailingSilenceSec) ? secs_t(trailingSilenceSec) : secs_t(0.0);
 
     doWriteParts(engineTargets, givenIndexes, targets.size(), actualFormat);
 
@@ -424,8 +538,7 @@ void AbstractAudioWriter::doWriteParts(const std::vector<muse::audio::SoundTrack
         m_writeRet = successRet(format, peaks);
         m_isCompleted = true;
         m_progress.finish(muse::make_ok());
-        playback->saveSoundTrackProgressChanged().disconnect(this);
-    })
+        playback->saveSoundTrackProgressChanged().disconnect(this);    })
     .onReject(this, [this, playback, restorePlaybackState](int errorCode, const std::string& msg) {
         restorePlaybackState();
 

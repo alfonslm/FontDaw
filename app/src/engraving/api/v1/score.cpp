@@ -633,6 +633,8 @@ void Score::startCmd(const QString& qActionName)
     undoStack()->lock();
 }
 
+// TODO(FontDaw 0.1.3 step 6, docs/fontdaw/design/fsharp-rewrite/02-boundary.md): FsLayoutEngine::flush() at the end, so
+// plug-ins read a full layout of the current generation.
 void Score::endCmd(bool rollback)
 {
     IF_ASSERT_FAILED(undoStack()) {

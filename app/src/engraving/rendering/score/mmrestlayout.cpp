@@ -96,7 +96,24 @@ void MMRestLayout::reuseExistingMMRest(LayoutContext& ctx, Measure* mmrMeasure, 
         return;
     }
 
-    Fraction remainingMMRDuration = std::min(mmrMeasure->ticks() - len, ctx.dom().lastMeasure()->endTick() - len);
+    // FontDaw (FD-310 phantom-rest): the time remaining is that of the bars after lastMeasure that were under this rest,
+    // up to its old last bar. The difference in length alone also counts bars that were deleted since the last layout:
+    // then a second rest was made on a bar that is under the first one, or on bars that never were under a rest.
+    // No time remains when the old last bar is not found from lastMeasure on: it was deleted, or the rest now ends later
+    Fraction remainingMMRDuration;
+    if (mmrMeasure->ticks() > len) {
+        // next() can be a removed bar: safe to read only because InsertRemoveMeasures never frees the bars it removes
+        const MeasureBase* oldLast = mmrMeasure->next() ? mmrMeasure->next()->prev() : ctx.dom().lastMeasure();
+        Fraction remainingBarsDuration;
+        const MeasureBase* mb = lastMeasure;
+        while (mb && mb != oldLast) {
+            mb = mb->next();
+            remainingBarsDuration += mb ? mb->ticks() : Fraction(0, 1);
+        }
+        if (mb) {
+            remainingMMRDuration = std::min(mmrMeasure->ticks() - len, remainingBarsDuration);
+        }
+    }
 
     Segment* barLineSeg = mmrMeasure->findSegmentR(SegmentType::EndBarLine, mmrMeasure->ticks());
     Segment* clefSeg = mmrMeasure->findSegmentR(SegmentType::Clef, mmrMeasure->ticks());
@@ -232,7 +249,7 @@ void MMRestLayout::changeMeasureElParents(Measure* firstMeasure, Measure* lastMe
         }
     }
     for (EngravingItem* e : newList) {
-        // FontDaw (FD-228): a staff type change belongs to its bar's tick in the staff's list; moving
+        // FontDaw (FD-296 dangling-staff-types): a staff type change belongs to its bar's tick in the staff's list; moving
         // it to the rest measure (the first bar's tick) and back erased the first bar's entry
         if (e->isStaffTypeChange()) {
             continue;
@@ -672,6 +689,7 @@ bool MMRestLayout::breakMultiMeasureRest(const LayoutContext& ctx, Measure* m)
         ElementType::VOLTA,
         ElementType::GRADUAL_TEMPO_CHANGE,
         ElementType::TEXTLINE,
+        ElementType::BOXLINE
     };
     // Break for spanners/textLines in this measure
     auto sl = ctx.dom().spannerMap().findOverlapping(m->tick().ticks(), m->endTick().ticks());

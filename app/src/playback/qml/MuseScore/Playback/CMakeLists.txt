@@ -39,6 +39,7 @@ qt_add_qml_module(playback_qml
         mixerpanelmodel.cpp
         mixerpanelmodel.h
         msbasicpresetscategories.h
+        fontdawtuneddrumscategories.h # FontDaw
         notationregionsbeingprocessedmodel.cpp
         notationregionsbeingprocessedmodel.h
         onlinesoundsstatusmodel.cpp

@@ -104,6 +104,12 @@ void ScoreHorizontalViewLayout::layoutHorizontalView(Score* score, LayoutContext
     layoutLinear(ctx, ctx.state().isLayoutAll());
 }
 
+// TODO(FontDaw update window 4.0b, docs/fontdaw/design/fsharp-rewrite/11-update-window.md): this function and the two it calls are the line-view driver. ONE
+// PREDICATE decides what a run does: UpdateWindow::tierFor(ctx) (window/updatewindow.h). FullLayout and TodaysRange
+// run this code line for line, as before; only Window takes the branches the markers below describe, and each of
+// them is also behind its WindowSwitches flag. No marker tests isLayoutAll or the view mode on its own. After a
+// FullLayout or TodaysRange run in line view, UpdateWindow::captureAfterFullLayout takes the state the window needs.
+// A check that fails inside a Window run calls UpdateWindow::invalidate, and the same update runs a full layout.
 void ScoreHorizontalViewLayout::layoutLinear(LayoutContext& ctx, bool layoutAll)
 {
     resetSystems(ctx, layoutAll);
@@ -171,10 +177,21 @@ void ScoreHorizontalViewLayout::layoutLinear(LayoutContext& ctx)
 {
     System* system = ctx.mutDom().systems().front();
 
+    // TODO(FontDaw update window 4.3 to 4.5, docs/fontdaw/design/fsharp-rewrite/11-update-window.md): layoutSystemElements collects elements for the range only, but three of the passes it
+    // calls run over the whole system; they have their own markers in systemlayout.cpp (collectSpannersToLayout,
+    // layoutLyrics, doLayoutNoteSpannersLinear). layout2 recomputes every staff distance from the whole system's
+    // skylines: step 4.3 (window/barcache.h).
     SystemLayout::layoutSystemElements(system, ctx);
 
     SystemLayout::layout2(system, ctx);     // compute staff distances
 
+    // TODO(FontDaw update window 4.6b, docs/fontdaw/design/fsharp-rewrite/11-update-window.md): this loop visits every bar x track x segment of the score to reach the
+    // chords of the range (the tick test is inside it), and calls layoutBarLine2 and MeasureLayout::layout2 for
+    // every bar. In a Window run it runs over the range's bars. EVERYTHING FROM HERE TO THE END OF THIS FUNCTION IS
+    // WHAT RUNS AFTER layout2, and so it is exactly what a change of staff distance has to redo for ALL bars
+    // (ChangedArea::staffMoved): layoutBarLine2, MeasureLayout::layout2, the cross-staff beams, tuplets, arpeggios,
+    // tremolos and slurs below, and the masks. Today the chord part runs for the range's bars only, so cross-staff
+    // items elsewhere are stale after a distance change (expected on step 4.0's list).
     for (MeasureBase* mb : system->measures()) {
         if (!mb->isMeasure()) {
             continue;
@@ -233,8 +250,8 @@ void ScoreHorizontalViewLayout::layoutLinear(LayoutContext& ctx)
                             }
                         }
                         ChordLayout::layoutSpanners(c, ctx);
-                        if (c->tremoloSingleChord()) {
-                            TremoloLayout::layout(c->tremoloSingleChord(), ctx);
+                        if (TremoloSingleChord* tremolo = c->tremoloSingleChord()) {
+                            TremoloLayout::layout(tremolo, tremolo->mutldata(), ctx);
                         } else if (c->tremoloTwoChord()) {
                             TremoloTwoChord* t = c->tremoloTwoChord();
                             Chord* c1 = t->chord1();
@@ -252,6 +269,8 @@ void ScoreHorizontalViewLayout::layoutLinear(LayoutContext& ctx)
         MeasureLayout::layout2(m, ctx);
     }
 
+    // TODO(FontDaw update window 4.5, docs/fontdaw/design/fsharp-rewrite/11-update-window.md): every spanner of the score is scanned for cross-staff slurs; in a Window run only the
+    // spanners of DependencyWindow::spanners.
     auto spanners = ctx.dom().spannerMap().findOverlapping(system->tick().ticks(), system->endTick().ticks());
     for (auto interval : spanners) {
         Spanner* sp = interval.value;
@@ -271,6 +290,15 @@ void ScoreHorizontalViewLayout::layoutLinear(LayoutContext& ctx)
     system->setPos(lm, tm);
     ctx.mutState().page()->setWidth(lm + system->width() + rm);
     ctx.mutState().page()->setHeight(tm + system->height() + bm);
+    // TODO(FontDaw update window 4.2, docs/fontdaw/design/fsharp-rewrite/11-update-window.md): masks are computed for the whole page (21 % of an edit); in a Window run, for the
+    // range's bars and the slur and tie segments laid out in it (marker in masklayout.cpp).
+    // TODO(FontDaw update window 4.1, docs/fontdaw/design/fsharp-rewrite/11-update-window.md): invalidateBspTree makes the next paint or hit test rebuild the tree for every item of the
+    // score (98 % of the repaint). In line view Page::invalidateBspTree means LineViewIndex::dropAll (page.h), so
+    // THIS CALL IS NOT MADE in a Window run: ChangedArea has already told the index which bars and system items
+    // changed. In a FullLayout or TodaysRange run it stays and drops the index, which then rebuilds per bar on use.
+    // The lock indicators layoutSystemLockIndicators recreates above are reported to ChangedArea one by one, or left
+    // alone when no lock changed. The area to repaint is ChangedArea::repaintRect, kept in the score's UpdateWindow
+    // until MasterScore::update reads it (the 4.1 marker in cmd.cpp).
     MaskLayout::computeMasks(ctx, ctx.mutState().page());
     ctx.mutState().page()->invalidateBspTree();
 }
@@ -326,6 +354,27 @@ void ScoreHorizontalViewLayout::collectLinearSystem(LayoutContext& ctx)
             MeasureLayout::layoutMeasure(ctx.mutState().curMeasure(), ctx);
             continue;
         }
+        // TODO(FontDaw update window 4.6a, docs/fontdaw/design/fsharp-rewrite/11-update-window.md): THE BAR-LIST PROTOCOL. Upstream's append protocol is kept, because
+        // code below (HorizontalSpacing::updateSpacingForLastAddedMeasure and whatever else reads
+        // system->measures().back()) expects the bar being laid out to be THE LAST ONE APPENDED. In a Window run:
+        //  1. resetSystems does not call system->clear() (which also empties the spanner segments); the measure
+        //     list is CUT BACK to the bars before the range, and the tail after the range is saved;
+        //  2. this loop starts at the range's first bar and appends and lays out the range's bars through the code
+        //     below, unchanged;
+        //     WHILE THE RANGE IS APPENDED, THE TAIL'S BARS HAVE system() == nullptr, as clear() leaves them today:
+        //     code under computePreSpacingItems compares systems (ChordLayout::updateLineAttachPoints lays a tie
+        //     out early only when the end note's bar is in another system than the start note's, so a tie from
+        //     the range into the first tail bar would otherwise change the spacing);
+        //  3. the saved tail is re-attached: one pointer write per tail bar (setSystem) and its place in the
+        //     list, no layout call; the "fix beam positions" below still runs for the tail in this sub-step and
+        //     becomes part of the shift in 4.7.
+        //  An edit whose range includes one of the first two bars always takes TodaysRange (the driver starts one
+        //  bar early and the first bar carries the header and the left margin).
+        // What this loop does for EVERY bar today, and what a Window run does about it (11, "What the all-bar loop
+        // carries"): measure numbers and ticks carried from bar 1, multimeasure rests, setNeedLayout, header and
+        // trailer handling, the first bar's layoutSystem / addSystemHeader (the left margin), setInstrumentNames,
+        // staff lines, the system width. UpdateWindow::structureUnchanged guarantees that none of the carried
+        // values can have changed for the bars outside the range; otherwise the run is TodaysRange.
         system->appendMeasure(ctx.mutState().curMeasure());
         MeasureLayout::layoutMeasure(ctx.mutState().curMeasure(), ctx);
         bool createHeader = ctx.state().prevMeasure() && ctx.state().prevMeasure()->isHBox()
@@ -377,6 +426,12 @@ void ScoreHorizontalViewLayout::collectLinearSystem(LayoutContext& ctx)
                 }
             } else {
                 // for measures not in range, use existing layout
+                // TODO(FontDaw update window 4.7, docs/fontdaw/design/fsharp-rewrite/11-update-window.md): THE SIDEWAYS SHIFT. Today every bar after the range is visited here
+                // to fix beam positions and set its x. In a Window run the tail is not visited by this loop; if the
+                // range's width changed by dx, ChangedArea::shiftedSideways(first bar of the tail, dx) moves, in one
+                // pass that writes positions, the tail's bars and every system-coordinate item that belongs to them
+                // (beams, as here, and the spanner segments that start after the range), counted in window.shift.
+                // With dx == 0 nothing after the range is touched.
                 double measureWidth = m->width();
                 if (!muse::RealIsEqual(m->x(), curSystemWidth)) {
                     // fix beam positions
@@ -413,6 +468,11 @@ void ScoreHorizontalViewLayout::collectLinearSystem(LayoutContext& ctx)
         MeasureLayout::layoutMeasureElements(m, ctx);
     }
 
+    // TODO(FontDaw update window 4.6b, docs/fontdaw/design/fsharp-rewrite/11-update-window.md): in a Window run staff lines are laid out for the range's bars only (a
+    // bar that only moved keeps its staff lines). hideEmptyStaves reads every bar: it is skipped outright when no
+    // staff can be hidden by configuration; otherwise BarCache keeps a per-bar "shows staff" count
+    // (BarCache::updateShowsStaff), and an edit that takes a staff's count between zero and non-zero makes the run a
+    // full layout (UpdateWindow::invalidate is not used for this: it is a normal tier-0 case). No list of edits.
     for (MeasureBase* m : system->measures()) {
         if (!m->isMeasure()) {
             continue;

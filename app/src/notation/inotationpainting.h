@@ -51,7 +51,14 @@ public:
     // coordinates (fontdawdraftsheets.h); computed once per layout
     virtual muse::RectF draftContentRect() const = 0;
 
-    virtual void paintView(muse::draw::Painter* painter, const muse::RectF& frameRect, bool isPrinting, bool isAutomation) = 0;
+    struct ViewOptions {
+        muse::RectF frameRect;
+        bool isPrinting = false;
+        bool isAutomation = false;
+        muse::draw::Pixmap pageWallpaper; // the page background is filled with the color if it is not set
+    };
+
+    virtual void paintView(muse::draw::Painter* painter, const ViewOptions& opt) = 0;
     virtual void paintPdf(muse::draw::Painter* painter, const Options& opt) = 0;
     virtual void paintPrint(muse::draw::Painter* painter, const Options& opt) = 0;
     virtual void paintPng(muse::draw::Painter* painter, const Options& opt) = 0;

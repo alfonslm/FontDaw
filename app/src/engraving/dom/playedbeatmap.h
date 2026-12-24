@@ -62,7 +62,8 @@ struct PlayedMeasure {
 //!   beats: it gets no hidden beats, but its time is kept (the first tempo point's secs is the
 //!   played time at tick 0), so that times stay equal to playback's.
 //! - Times are played time with the playback speed applied (as the audio export plays it): tempi are
-//!   multiplied by the speed, pauses divided by it. The played ticks do not depend on the speed.
+//!   multiplied by the speed; pauses keep their length, as in TempoTimeline (upstream 4d2f257836).
+//!   The played ticks do not depend on the speed.
 //! - Everything at or after a pause's tick moves to after its hidden beats: a note that starts there
 //!   starts after them. Whether a note that ends there is held through them is HOLD_NOTES_THROUGH_PAUSES.
 //! - For readers that cannot hold a time offset (a MIDI file): a pause on the first tick is not in

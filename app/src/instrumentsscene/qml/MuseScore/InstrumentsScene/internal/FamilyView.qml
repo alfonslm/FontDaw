@@ -36,6 +36,7 @@ Item {
 
     property int currentGenreIndex: -1
     property int currentGroupIndex: -1
+    property int audioGroupIndex: -1 // FontDaw S2: shown with the waveform symbol and a line under it
 
     property alias navigation: groupsView.navigation
 
@@ -123,14 +124,35 @@ Item {
             navigation.accessible.name: itemTitleLabel.text
             navigation.accessible.row: index
 
+            readonly property bool isAudio: item.index === root.audioGroupIndex
+
+            StyledIconLabel {
+                id: audioIcon
+
+                anchors.left: parent.left
+                anchors.leftMargin: 12
+                anchors.verticalCenter: parent.verticalCenter
+
+                visible: item.isAudio
+                iconCode: IconCode.WAVEFORM
+            }
+
             StyledTextLabel {
                 id: itemTitleLabel
                 anchors.fill: parent
-                anchors.leftMargin: 12
+                anchors.leftMargin: item.isAudio ? audioIcon.width + 18 : 12
 
                 font: ui.theme.bodyBoldFont
                 horizontalAlignment: Text.AlignLeft
                 text: item.groupName
+            }
+
+            SeparatorLine {
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.bottom: parent.bottom
+
+                visible: item.isAudio
             }
 
             onClicked: {

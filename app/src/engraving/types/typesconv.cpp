@@ -418,6 +418,9 @@ static const std::array ELEMENT_TYPES {
     Item{ ElementType::VIBRATO_SEGMENT, "VibratoSegment",
           TranslatableString("engraving", "vibrato segment(s)", nullptr, 1),
           TranslatableString("engraving", "Vibrato segment(s)", nullptr, 1) },
+    Item{ ElementType::BOXLINE_SEGMENT, "BoxLineSegment",
+          TranslatableString("engraving", "box line segment(s)", nullptr, 1),
+          TranslatableString("engraving", "Box line segment(s)", nullptr, 1) },
     Item{ ElementType::PALM_MUTE_SEGMENT, "PalmMuteSegment",
           TranslatableString("engraving", "palm mute segment(s)", nullptr, 1),
           TranslatableString("engraving", "Palm mute segment(s)", nullptr, 1) },
@@ -526,6 +529,9 @@ static const std::array ELEMENT_TYPES {
     Item{ ElementType::VIBRATO, "Vibrato",
           TranslatableString("engraving", "vibrato(s)", nullptr, 1),
           TranslatableString("engraving", "Vibrato(s)", nullptr, 1) },
+    Item{ ElementType::BOXLINE, "BoxLine",
+          TranslatableString("engraving", "box line(s)", nullptr, 1),
+          TranslatableString("engraving", "Box line(s)", nullptr, 1) },
     Item{ ElementType::PALM_MUTE, "PalmMute",
           TranslatableString("engraving", "palm mute(s)", nullptr, 1),
           TranslatableString("engraving", "Palm mute(s)", nullptr, 1) },
@@ -2648,6 +2654,28 @@ TremoloType TConv::fromXml(const AsciiStringView& tag, TremoloType def)
     return findTypeByXmlTag<TremoloType>(TREMOLO_TYPES, tag, def);
 }
 
+static const std::array<Item<FermataType>, 9> FERMATA_TYPES = { {
+    { FermataType::Undefined,  "" },
+    { FermataType::VeryShort,  "veryShort" },
+    { FermataType::Short,      "short" },
+    { FermataType::ShortHenze, "shortHenze" },
+    { FermataType::Normal,     "normal" },
+    { FermataType::Long,       "long" },
+    { FermataType::LongHenze,  "longHenze" },
+    { FermataType::VeryLong,   "veryLong" },
+    { FermataType::Curlew,     "curlew" },
+} };
+
+AsciiStringView TConv::toXml(FermataType v)
+{
+    return findXmlTagByType<FermataType>(FERMATA_TYPES, v);
+}
+
+FermataType TConv::fromXml(const AsciiStringView& tag, FermataType def)
+{
+    return findTypeByXmlTag<FermataType>(FERMATA_TYPES, tag, def);
+}
+
 static const std::vector<Item<TremoloBarType> > TREMOLOBAR_TYPES = { {
     { TremoloBarType::DIP, "dip" },
     { TremoloBarType::DIVE, "dive" },
@@ -3602,6 +3630,21 @@ AsciiStringView TConv::toXml(MeasureNumberPlacement v)
 MeasureNumberPlacement TConv::fromXml(const AsciiStringView& tag, MeasureNumberPlacement def)
 {
     return findTypeByXmlTag<MeasureNumberPlacement>(MEASURE_NUMBER_MODES, tag, def);
+}
+
+const std::array<Item<MeasureNumberAvoidance>, 2> MEASURE_NUMBER_AVOIDANCE = { {
+    { MeasureNumberAvoidance::MOVE_CLEAR,     "move-clear" },
+    { MeasureNumberAvoidance::FIT_IN_GAPS,    "fit-in-gaps" },
+} };
+
+AsciiStringView TConv::toXml(MeasureNumberAvoidance v)
+{
+    return findXmlTagByType<MeasureNumberAvoidance>(MEASURE_NUMBER_AVOIDANCE, v);
+}
+
+MeasureNumberAvoidance TConv::fromXml(const AsciiStringView& tag, MeasureNumberAvoidance def)
+{
+    return findTypeByXmlTag<MeasureNumberAvoidance>(MEASURE_NUMBER_AVOIDANCE, tag, def);
 }
 
 const std::array<Item<InstrumentNamesAlign>, 4> INSTR_LABELS_ALIGN = { {

@@ -25,6 +25,7 @@
  Implementation of most part of class Measure.
 */
 
+#include "engraving/infrastructure/layoutwritetrap.h" // FontDaw (0.1.3 step 0)
 #include "measure.h"
 
 #include "../editing/editstaffbrackets.h"
@@ -797,6 +798,7 @@ Segment* Measure::getSegmentR(SegmentType st, const Fraction& t)
 
 void Measure::add(EngravingItem* e)
 {
+    FD_LAYOUT_TRAP_STRUCTURAL("add", "Measure", e); // FontDaw (0.1.3 step 0)
     if (e->ownershipParent() != this) {
         e->setOwnershipParent(this);
     }
@@ -935,6 +937,7 @@ void Measure::add(EngravingItem* e)
 
 void Measure::remove(EngravingItem* e)
 {
+    FD_LAYOUT_TRAP_STRUCTURAL("remove", "Measure", e); // FontDaw (0.1.3 step 0)
     assert(e->ownershipParent() == this);
     assert(e->score() == score());
 
@@ -1591,6 +1594,10 @@ EngravingItem* Measure::drop(Transaction& tx, EditData& data)
                 gap = y2 - y1 - score()->staff(staffIdx)->staffHeight();
             }
             spacer->setGap(Spatium::fromAbsolute(gap, spatium()));
+        }
+        Spacer* oldSpacer = spacer->spacerType() == SpacerType::UP ? vspacerUp(staffIdx) : vspacerDown(staffIdx);
+        if (oldSpacer) {
+            score()->undoRemoveElement(oldSpacer);
         }
         score()->undoAddElement(spacer);
         triggerLayout();
@@ -3442,6 +3449,32 @@ void Measure::triggerLayout() const
 void Measure::triggerLayout(staff_idx_t staffIdx) const
 {
     score()->setLayout(tick(), endTick(), staffIdx, staffIdx, this);
+}
+
+//---------------------------------------------------------
+//   measureIndex
+//    returns index of measure counting only Measures but
+//    skipping other MeasureBase descendants
+//---------------------------------------------------------
+
+int Measure::measureIndex() const
+{
+    int idx = 0;
+    MeasureBase* m = score()->firstMeasure();
+    Measure* mmRestFirst = nullptr;
+    if (isMMRest()) {
+        mmRestFirst = this->mmRestFirst();
+    }
+    while (m) {
+        if (m == this || m == mmRestFirst) {
+            return idx;
+        }
+        m = m->next();
+        if (m && m->isMeasure()) {
+            ++idx;
+        }
+    }
+    return -1;
 }
 
 //---------------------------------------------------------

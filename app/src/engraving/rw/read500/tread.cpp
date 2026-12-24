@@ -41,6 +41,7 @@
 #include "../../dom/beam.h"
 #include "../../dom/bend.h"
 #include "../../dom/box.h"
+#include "../../dom/boxline.h"
 #include "../../dom/bracket.h"
 #include "../../dom/breath.h"
 #include "../../dom/capo.h"
@@ -189,6 +190,8 @@ void TRead::readItem(EngravingItem* item, XmlReader& xml, ReadContext& ctx)
         break;
     case ElementType::TBOX: read(item_cast<TBox*>(item), xml, ctx);
         break;
+    case ElementType::BOXLINE: read(item_cast<BoxLine*>(item), xml, ctx);
+        break;
     case ElementType::BRACKET: read(item_cast<Bracket*>(item), xml, ctx);
         break;
     case ElementType::BREATH: read(item_cast<Breath*>(item), xml, ctx);
@@ -278,6 +281,8 @@ void TRead::readItem(EngravingItem* item, XmlReader& xml, ReadContext& ctx)
     case ElementType::PARTIAL_TIE: read(item_cast<PartialTie*>(item), xml, ctx);
         break;
     case ElementType::PEDAL: read(item_cast<Pedal*>(item), xml, ctx);
+        break;
+    case ElementType::PICK_SCRAPE: read(toTextLineBase(item), xml, ctx);
         break;
     case ElementType::PLAY_COUNT_TEXT: read(item_cast<PlayCountText*>(item), xml, ctx);
         break;
@@ -489,6 +494,8 @@ PropertyValue TRead::readPropertyValue(Pid id, XmlReader& e, ReadContext& ctx)
         return PropertyValue(TConv::fromXml(e.readAsciiText(), AutoCustomHide::AUTO));
     case P_TYPE::MARKER_TYPE:
         return PropertyValue(TConv::fromXml(e.readAsciiText(), MarkerType::USER));
+    case P_TYPE::FERMATA_TYPE:
+        return PropertyValue(TConv::fromXml(e.readAsciiText(), FermataType::Undefined));
     default:
         ASSERT_X("unhandled PID type");
         break;
@@ -1536,10 +1543,12 @@ bool TRead::readProperties(Fermata* f, XmlReader& xml, ReadContext& ctx)
 {
     const AsciiStringView tag(xml.name());
 
-    if (tag == "subtype") {
-        AsciiStringView s = xml.readAsciiText();
-        SymId id = SymNames::symIdByName(s);
-        f->setSymIdAndTimeStretch(id);
+    if (readProperty(f, tag, xml, ctx, Pid::FERMATA_TYPE)) {
+    } else if (tag == "subtype") {
+        //! FontDaw: files of FontDaw 0.1.0 to 0.1.2 (MSC_VERSION 500, before upstream's fermata type
+        //! refactor a99e7fc0ce) give the fermata as a symbol name; a <timeStretch> after it still wins
+        const SymId id = SymNames::symIdByName(xml.readAsciiText());
+        f->setFermataTypeAndTimeStretch(Fermata::fermataTypeFromSymId(id));
     } else if (tag == "play") {
         f->setPlay(xml.readBool());
     } else if (tag == "timeStretch") {
@@ -2309,6 +2318,20 @@ bool TRead::readProperties(MeasureBase* b, XmlReader& e, ReadContext& ctx)
         return false;
     }
     return true;
+}
+
+void TRead::read(BoxLine* b, XmlReader& e, ReadContext& ctx)
+{
+    b->eraseSpannerSegments();
+
+    while (e.readNextStartElement()) {
+        const AsciiStringView tag(e.name());
+        if (readProperty(b, tag, e, ctx, Pid::BOXLINE_HEIGHT)) {
+        } else if (readProperty(b, tag, e, ctx, Pid::BOXLINE_CENTER_ON_STAFF)) {
+        } else if (!readProperties(static_cast<SLine*>(b), e, ctx)) {
+            e.unknown();
+        }
+    }
 }
 
 void TRead::read(Bracket* b, XmlReader& e, ReadContext& ctx)
@@ -3287,7 +3310,11 @@ bool TRead::readProperties(Note* n, XmlReader& e, ReadContext& ctx)
     } else if (tag == "ghost") {
         n->setGhost(e.readInt());
     } else if (tag == "dead") {
-        n->setDeadNote(e.readInt());
+        const bool dead = e.readInt();
+        n->setDeadNote(dead);
+        if (dead && n->staff() && !n->staff()->isDrumStaff(ctx.tick())) {
+            n->setHeadGroup(NoteHeadGroup::HEAD_CROSS);
+        }
     } else if (tag == "headType") {
         TRead::readProperty(n, e, ctx, Pid::HEAD_TYPE);
     } else if (tag == "veloType") {
@@ -3758,7 +3785,11 @@ bool TRead::readProperties(SlurTie* s, XmlReader& e, ReadContext& ctx)
     const AsciiStringView tag(e.name());
 
     if (TRead::readProperty(s, tag, e, ctx, Pid::SLUR_DIRECTION)) {
-    } else if (TRead::readProperty(s, tag, e, ctx, Pid::MASK_SLURTIE)) {
+    } else if (TRead::readProperty(s, tag, e, ctx, Pid::MASK_SLURTIE_SIGNATURES)) {
+    } else if (TRead::readProperty(s, tag, e, ctx, Pid::MASK_SLURTIE_MEASURE_NUMBERS)) {
+    } else if (tag == "maskSlurTie") {
+        //! FontDaw: the name in files of FontDaw 0.1.0 to 0.1.2 (before upstream's 7b2fc5928b)
+        TRead::readProperty(s, e, ctx, Pid::MASK_SLURTIE_SIGNATURES);
     } else if (tag == "lineType") {
         s->setStyleType(static_cast<SlurStyleType>(e.readInt()));
     } else if (tag == "SlurSegment" || tag == "TieSegment" || tag == "LaissezVibSegment" || tag == "PartialTieSegment"

@@ -108,7 +108,7 @@ TEST(Playback_MixerRebuildAfterLoadingTests, InsertsWhileLoadingAskForOneRebuild
     EXPECT_FALSE(rebuild.shouldRebuild(/*playbackInited*/ true, /*loaded*/ false));
     EXPECT_TRUE(rebuild.shouldRebuild(/*playbackInited*/ true, /*loaded*/ true));
 
-    rebuild.rebuilt();
+    rebuild.rebuilt(/*complete*/ true);
     EXPECT_FALSE(rebuild.shouldRebuild(true, true)); // a later tab switch rebuilds nothing
 }
 
@@ -127,4 +127,38 @@ TEST(Playback_MixerRebuildAfterLoadingTests, NoInsertsNoRebuild)
 {
     MixerRebuildAfterLoading rebuild;
     EXPECT_FALSE(rebuild.shouldRebuild(true, true));
+}
+
+// FD-161 (one strip on a first load): the mixer's list is built when playback is set up, before any
+// track has loaded, so it holds only the master strip. It must be rebuilt once loading completes even
+// if no track's trackAdded reached the mixer in between.
+TEST(Playback_MixerRebuildAfterLoadingTests, AListBuiltWhileLoadingAsksForARebuildWithoutInserts)
+{
+    MixerRebuildAfterLoading rebuild;
+    rebuild.rebuilt(/*complete*/ false); // playback set up: only the master strip
+
+    EXPECT_FALSE(rebuild.shouldRebuild(/*playbackInited*/ true, /*loaded*/ false));
+    EXPECT_TRUE(rebuild.shouldRebuild(/*playbackInited*/ true, /*loaded*/ true));
+
+    rebuild.rebuilt(/*complete*/ true);
+    EXPECT_FALSE(rebuild.shouldRebuild(true, true));
+}
+
+// FD-161: a list built before playback was set up (no strips) or after loading asks for nothing
+TEST(Playback_MixerRebuildAfterLoadingTests, ACompleteListAsksForNoRebuild)
+{
+    MixerRebuildAfterLoading rebuild;
+    rebuild.rebuilt(/*complete*/ true);
+    EXPECT_FALSE(rebuild.shouldRebuild(true, true));
+}
+
+// FD-161: a rebuild while the tracks still load (an audio track added, a strip that could not be
+// placed) leaves the list incomplete; the rebuild once loading completes is still owed
+TEST(Playback_MixerRebuildAfterLoadingTests, ARebuildWhileLoadingKeepsTheRebuildOwed)
+{
+    MixerRebuildAfterLoading rebuild;
+    rebuild.stripInserted(/*loaded*/ false);
+    rebuild.rebuilt(/*complete*/ false);
+
+    EXPECT_TRUE(rebuild.shouldRebuild(true, true));
 }

@@ -21,6 +21,7 @@
  */
 
 #include <QDir>
+#include <QGuiApplication>
 #include <QAction>
 #include <QMouseEvent>
 #include <QDragEnterEvent>
@@ -131,10 +132,10 @@ void KeyCanvas::paintEvent(QPaintEvent*)
     QRectF r = imatrix.mapRect(QRectF(x, y, w, wh));
 
     RectF background = RectF::fromQRectF(imatrix.mapRect(QRectF(0, 0, ww, wh)));
-    painter.fillRect(background, notationConfiguration()->foregroundColor());
+    painter.fillRect(background, notationViewConfiguration()->foregroundColor());
 
     rendering::PaintOptions opt;
-    opt.invertColors = notationConfiguration()->shouldInvertScore();
+    opt.invertColors = notationViewConfiguration()->shouldInvertScore();
 
     muse::draw::Pen pen(engravingConfiguration()->displayedDefaultColor(opt.invertColors));
     pen.setWidthF(engraving::DefaultStyle::defaultStyle().styleS(

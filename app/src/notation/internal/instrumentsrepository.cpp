@@ -24,6 +24,7 @@
 #include "global/serialization/json.h"
 
 #include "engraving/dom/instrtemplate.h"
+#include "engraving/dom/fontdawaudiotemplate.h"
 #include "engraving/types/types.h"
 
 #include "io/path.h"
@@ -39,7 +40,7 @@ using namespace mu::notation;
 static InstrumentGroup* createAndAddOtherGroup()
 {
     InstrumentGroup* otherGroup = new InstrumentGroup();
-    otherGroup->id = "other_group";
+    otherGroup->id = u"other_group";
     otherGroup->name = mtrc("instruments", "Other");
     mu::engraving::instrumentGroups.push_back(otherGroup);
 
@@ -163,6 +164,10 @@ void InstrumentsRepository::load()
             LOGE() << "Could not load user instruments and score orders from " << path;
         }
     }
+
+    // FontDaw: the "Audio track" instrument and its family, after the user's files so a user order gets it too
+    mu::engraving::registerAudioTrackTemplate();
+    mu::engraving::addAudioFamilyToScoreOrders();
 
     InstrumentTemplateMap instrumentByMusicXmlId;
 

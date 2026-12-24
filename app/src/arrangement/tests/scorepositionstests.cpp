@@ -351,6 +351,35 @@ TEST_F(Arrangement_ClipPiecesTests, SystemTickToXGivesTickToCanvasXWithinItsSyst
     EXPECT_GT(compared, 500);
 }
 
+// Fable check of #297: the same on a score with a multi-measure rest (bars 2-4) and an invisible
+// chord-rest segment (an invisible rest on beat 1 of bar 5)
+TEST_F(Arrangement_ClipPiecesTests, SystemTickToXGivesTickToCanvasXWithMultiMeasureRestsAndInvisibleRests)
+{
+    delete m_score;
+    m_score = ScoreRW::readScore(u"data/mmrest_invisible.mscx");
+    ASSERT_TRUE(m_score);
+    m_score->doLayout();
+    ASSERT_TRUE(m_score->style().styleB(Sid::createMultiMeasureRests));
+
+    const Fraction end = m_score->lastMeasure()->endTick();
+    int compared = 0;
+    for (const System* system : m_score->systems()) {
+        const SystemTickToX systemX(system);
+        for (Fraction tick(0, 1); tick <= end; tick += Fraction(1, 64)) {
+            const std::optional<ScoreX> general = tickToCanvasX(m_score, tick);
+            const std::optional<double> fast = systemX(tick);
+            if (general && general->system == system) {
+                ASSERT_TRUE(fast) << "tick " << tick.ticks();
+                EXPECT_DOUBLE_EQ(*fast, general->x) << "tick " << tick.ticks();
+                ++compared;
+            } else {
+                EXPECT_FALSE(fast) << "a tick outside the system has no x in it: " << tick.ticks();
+            }
+        }
+    }
+    EXPECT_GE(compared, 6 * 64);
+}
+
 TEST_F(Arrangement_ClipPiecesTests, SecsToWrittenTickGivesTheSameAsTheFunction)
 {
     for (const bool expand : { false, true }) {

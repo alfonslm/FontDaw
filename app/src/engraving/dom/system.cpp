@@ -502,6 +502,10 @@ staff_idx_t System::searchStaff(double y, staff_idx_t preferredStaff /* = invali
 //   add
 //---------------------------------------------------------
 
+// TODO(FontDaw update window 4.1, docs/fontdaw/design/fsharp-rewrite/11-update-window.md): spanner segments enter and leave a system only here and in remove()
+// below (and in clear(), which a Window run does not call). Both tell the score's LineViewIndex
+// (systemItemChanged / systemItemRemoved), because a removed spanner is no longer in the spanner map for the layout to
+// find its segments.
 void System::add(EngravingItem* el)
 {
     if (!el) {
@@ -548,6 +552,7 @@ void System::add(EngravingItem* el)
     case ElementType::OTTAVA_SEGMENT:
     case ElementType::TRILL_SEGMENT:
     case ElementType::VIBRATO_SEGMENT:
+    case ElementType::BOXLINE_SEGMENT:
     case ElementType::VOLTA_SEGMENT:
     case ElementType::SLUR_SEGMENT:
     case ElementType::TIE_SEGMENT:
@@ -637,6 +642,7 @@ void System::remove(EngravingItem* el)
     case ElementType::OTTAVA_SEGMENT:
     case ElementType::TRILL_SEGMENT:
     case ElementType::VIBRATO_SEGMENT:
+    case ElementType::BOXLINE_SEGMENT:
     case ElementType::VOLTA_SEGMENT:
     case ElementType::SLUR_SEGMENT:
     case ElementType::TIE_SEGMENT:

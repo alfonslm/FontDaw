@@ -462,6 +462,8 @@ void DomAccessor::undoRemoveElement(EngravingItem* item)
     score()->undoRemoveElement(item);
 }
 
+// TODO(FontDaw 0.1.3 step 4, docs/fontdaw/design/fsharp-rewrite/03-history.md): layout stops writing undo; every caller
+// moves to Normalise (in the transaction) or becomes a derived result applied outside undo.
 void DomAccessor::undo(UndoableCommand* cmd) const
 {
     IF_ASSERT_FAILED(score()) {

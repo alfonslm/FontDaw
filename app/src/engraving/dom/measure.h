@@ -164,7 +164,7 @@ public:
     Measure* cloneMeasure(Score*, const Fraction& tick, TieMap*);
 
     bool isEditable() const override { return false; }
-    void checkMeasure(staff_idx_t idx, bool useGapRests = true);
+    void checkMeasure(staff_idx_t idx, bool useGapRests = true, bool reading = false);
 
     void add(EngravingItem*) override;
     void remove(EngravingItem*) override;
@@ -389,6 +389,8 @@ public:
     void triggerLayout() const override;
     void triggerLayout(staff_idx_t staffIdx) const;
 
+    int measureIndex() const; //! NOTE: does not include all MeasureBase types (see MeasureBase::measureBaseIndex)
+
     void checkHeader();
     void checkTrailer();
     void checkEndOfMeasureChange();
@@ -417,7 +419,9 @@ private:
     void push_back(Segment* e);
     void push_front(Segment* e);
 
-    void fillGap(const Fraction& pos, const Fraction& len, track_idx_t track, const Fraction& stretch, bool useGapRests = true);
+    void fillGap(const Fraction& pos, const Fraction& len, track_idx_t track, const Fraction& stretch, bool useGapRests = true,
+                 bool reading = false);
+    void addGapRestWhenReading(Rest* rest, const Fraction& tick);
 
     MStaff* mstaff(staff_idx_t staffIndex) const;
 

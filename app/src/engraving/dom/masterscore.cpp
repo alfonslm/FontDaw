@@ -851,6 +851,8 @@ MeasureBase* MasterScore::insertMeasure(MeasureBase* beforeMeasure, const Insert
             rest->setTrack(track);
             undoAddCR(rest, masterMeasure, tick);
         }
+
+        fillEmptyVoiceOneOfParts(tick, tick + masterMeasure->ticks());
     }
 
     if (options.needDeselectAll) {
@@ -858,4 +860,34 @@ MeasureBase* MasterScore::insertMeasure(MeasureBase* beforeMeasure, const Insert
     }
 
     return masterMeasure;
+}
+
+//---------------------------------------------------------
+//   fillEmptyVoiceOneOfParts
+//    FontDaw (FD-328 added-bar-part-voice): voice 1 of every staff has to be complete, also in a part that does not show
+//    voice 1 of the main score's staff. New bars get their rests from the main score, and such a part gets none. For the
+//    bars from startTick up to endTick, it gets a rest of its own, as cloneMeasure (excerpt.cpp) gives the bars that exist
+//    when the part is made or the voice is hidden.
+//---------------------------------------------------------
+
+void MasterScore::fillEmptyVoiceOneOfParts(const Fraction& startTick, const Fraction& endTick)
+{
+    for (Score* score : scoreList()) {
+        if (score->isMaster()) {
+            continue;
+        }
+        for (Measure* measure = score->tick2measure(startTick); measure && measure->tick() < endTick; measure = measure->nextMeasure()) {
+            for (staff_idx_t staffIdx = 0; staffIdx < score->nstaves(); ++staffIdx) {
+                const track_idx_t track = staff2track(staffIdx);
+                if (measure->hasVoice(track)) {
+                    continue;
+                }
+                Segment* segment = measure->undoGetSegment(SegmentType::ChordRest, measure->tick());
+                Rest* rest = Factory::createRest(segment, TDuration(DurationType::V_MEASURE));
+                rest->setTicks(measure->ticks() * score->staff(staffIdx)->timeStretch(measure->tick()));
+                rest->setTrack(track);
+                score->undoAddElement(rest, /*addToLinkedStaves*/ false);
+            }
+        }
+    }
 }

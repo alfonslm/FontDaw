@@ -27,6 +27,8 @@
 
 #include "score.h"
 
+#include "engraving/infrastructure/layoutwritetrap.h" // FontDaw (0.1.3 step 0)
+
 #include <cmath>
 #include <map>
 
@@ -1115,6 +1117,7 @@ void Score::styleChanged()
 
 void Score::addElement(EngravingItem* element)
 {
+    FD_LAYOUT_TRAP_STRUCTURAL("add", "Score", element); // FontDaw (0.1.3 step 0)
     EngravingItem* parent = element->ownershipParentItem();
     element->triggerLayout();
 
@@ -1160,6 +1163,7 @@ void Score::addElement(EngravingItem* element)
     case ElementType::VOLTA:
     case ElementType::TRILL:
     case ElementType::VIBRATO:
+    case ElementType::BOXLINE:
     case ElementType::PEDAL:
     case ElementType::TEXTLINE:
     case ElementType::HAIRPIN:
@@ -1271,6 +1275,7 @@ void Score::doUndoAddElement(EngravingItem* element)
 
 void Score::removeElement(EngravingItem* element)
 {
+    FD_LAYOUT_TRAP_STRUCTURAL("remove", "Score", element); // FontDaw (0.1.3 step 0)
     EngravingItem* parent = element->ownershipParentItem();
     element->triggerLayout();
 
@@ -1356,6 +1361,7 @@ void Score::removeElement(EngravingItem* element)
     case ElementType::VOLTA:
     case ElementType::TRILL:
     case ElementType::VIBRATO:
+    case ElementType::BOXLINE:
     case ElementType::PEDAL:
     case ElementType::LET_RING:
     case ElementType::GRADUAL_TEMPO_CHANGE:
@@ -1634,6 +1640,12 @@ double Score::utick2utime(int tick) const
 int Score::utime2utick(double utime) const
 {
     return tempoTimeline(/*expandRepeats*/ true).utime2utick(utime);
+}
+
+double Score::utickToPlayedTime(int utick, bool expandRepeats) const
+{
+    const int playedTick = expandRepeats ? utick : expandedRepeatList().utick2tick(utick);
+    return tempoTimeline(expandRepeats).utick2utime(playedTick);
 }
 
 const TempoTimeline& Score::tempoTimeline() const
@@ -2412,16 +2424,13 @@ KeyList Score::keyList() const
             auto currKey = km.begin();
             KeyList kl;
             for (auto key : tmpKeymap) {
-                if (key.first < (*currKey).first) {
-                    continue;
-                }
-                while ((*currKey).first < key.first && currKey != km.end()) {
-                    currKey++;
+                while (currKey != km.end() && currKey->first < key.first) {
+                    ++currKey;
                 }
                 if (currKey == km.end()) {
                     break;
                 }
-                if (key.first == (*currKey).first) {
+                if (key.first == currKey->first) {
                     // there is a matching key sig on this staff
                     ++currKey;
                     kl.insert(key);
@@ -2811,6 +2820,8 @@ void Score::selectSingle(EngravingItem* e, staff_idx_t staffIdx)
 //   switchToPageMode
 //---------------------------------------------------------
 
+// TODO(FontDaw 0.1.3 step 6, docs/fontdaw/design/fsharp-rewrite/04-threading.md): a classic layout runs here;
+// tell FsLayoutEngine (onClassicLayoutRan) so the next F# run applies every measure again.
 void Score::switchToPageMode()
 {
     if (layoutMode() != LayoutMode::PAGE) {
@@ -4241,7 +4252,7 @@ MeasureBase* Score::getNextPrevSectionBreak(MeasureBase* mb, bool dir) const
             // Find previous section break
             auto inCurrentSection { true };
             while (inCurrentSection && destination) {
-                if (destination->index()) {
+                if (destination->measureBaseIndex()) {
                     // Safety: SegFaults if invoking prev() when index=0
                     //         even when MeasureBase* is valid!
                     destination = destination->prev();
@@ -4980,6 +4991,10 @@ void Score::doLayout()
     doLayoutRange(Fraction(0, 1), Fraction(-1, 1));
 }
 
+// TODO(FontDaw update window 4.0b, docs/fontdaw/design/fsharp-rewrite/11-update-window.md): THE WAY BACK runs here, after the layout below has returned: if
+// the score's UpdateWindow was marked invalid during a Window run (a failed check sets a flag and the run finishes
+// with defined values), this function runs a full layout of the score in the same call, with the index dropped.
+// Nothing unwinds out of the middle of a layout.
 void Score::doLayoutRange(const Fraction& st, const Fraction& et)
 {
     TRACEFUNC;
